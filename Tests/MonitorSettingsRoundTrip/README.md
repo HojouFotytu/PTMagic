@@ -1,5 +1,9 @@
 # Monitor settings form acceptance
 
+## December 3 — PT Data default period (source regression)
+
+The production PTDataModel initializes HistoryCount to 7 and HistoryUnit to days. A focused acceptance case checks both and the resulting 7d export range. All available remains a selectable alternative. Native harness execution pending.
+
 ## December 3 — Linux reboot ticker state regression (source only)
 
 Instantiate the production `TickerWidgetsModel` against two isolated instance directories and the shared `AnalyzerStateFile` protocol. Verify missing directories and state, running and idle states, contention without a request exception, independent instance locks, recovery after release, malformed/unknown integer state, and persistent lock sentinel. The ticker no longer creates `analyzerStateMutex` and does not require `/run/user/<uid>`. Missing or unavailable state does not change the summary-based health rules; Health tooltip identifies unavailable state. Native build, harness and logged-out Linux PM2 reboot acceptance pending.

@@ -25,23 +25,25 @@
                 <option value="all">All available</option>
               </select>
             </div>
+          </div>
+          <div class="form-row align-items-end">
             <div class="form-group col-md-3">
               <label for="max-zip-mib">Maximum ZIP size (MiB)</label>
               <input id="max-zip-mib" class="form-control" type="number" name="maxZipMiB" min="0" max="2147483647" step="1" value="0" required />
-              <small class="form-text text-muted">0 = unlimited</small>
             </div>
-            <div class="form-group col-md-4">
-              <button id="log-download" class="btn btn-secondary mr-2 mb-1" type="submit" name="handler" value="Download" title="Download PTMagic and Monitor source log files for the selected history period">
+            <div class="form-group col-md-9">
+              <button id="log-download" class="btn btn-secondary mr-2" type="submit" name="handler" value="Download" title="Download PTMagic and Monitor source log files for the selected history period">
                 <i class="fa fa-download"></i> Download Logs ZIP
               </button>
-              <button id="data-download" class="btn btn-secondary mb-1" type="submit" name="handler" value="DownloadData" title="Download retained data for the selected history period plus current snapshots and caches">
+              <button id="data-download" class="btn btn-secondary" type="submit" name="handler" value="DownloadData" title="Download retained data for the selected history period plus current snapshots and caches">
                 <i class="fa fa-download"></i> Download _data ZIP
               </button>
             </div>
           </div>
-          <small class="form-text text-muted">Both downloads use the selected history period. Logs include whole matching daily files; _data includes decision records and historical snapshots within the selected UTC time window, plus current snapshots, metadata and complete caches.</small>
+          <small class="form-text text-muted">Maximum ZIP size: 0 = unlimited. Both downloads use the selected history period. Logs include whole matching daily files; _data includes decision records and historical snapshots within the selected UTC time window, plus current snapshots, metadata and complete caches.</small>
         </form>
         <div id="multipart-antiforgery" hidden>@Html.AntiForgeryToken()</div>
+        <div id="multipart-parts" class="small text-muted mb-2" role="log" aria-label="ZIP transfer progress" aria-live="polite" style="overflow-wrap:anywhere;" hidden></div>
         <p id="multipart-status" class="small text-muted mb-3" role="status" aria-live="polite" hidden></p>
       }
       @if (!Model.LogsEnabled)
@@ -122,6 +124,11 @@
   var archiveForm = document.getElementById('archive-download-form');
   var maxZip = document.getElementById('max-zip-mib');
   var multipartStatus = document.getElementById('multipart-status');
+  var multipartParts = document.getElementById('multipart-parts');
+  function clearMultipartParts() {
+    multipartParts.replaceChildren();
+    multipartParts.hidden = true;
+  }
   var antiForgery = document.querySelector('#multipart-antiforgery input[name="__RequestVerificationToken"]');
   var downloadButtons = [document.getElementById('log-download'), document.getElementById('data-download')];
   var multipartBusy = false;
@@ -164,37 +171,52 @@
     }
     return downloadFrame;
   }
-  async function transferPart(state, part, oversized) {
-    // Do not navigate the current document, immediately remove a clicked
-    // anchor, or replace this frame while its attachment is transmitting.
-    attachmentFrame().src = multipartUrl('MultipartPart', {
-      exportId: state.exportId, number: part.number, tracked: 'true'
-    });
-    var startedAt = Date.now();
-    while (true) {
-      var response = await fetch(multipartUrl('MultipartTransferStatus', {
-        exportId: state.exportId, number: part.number
-      }), { credentials: 'same-origin', cache: 'no-store' });
-      var receipt = await multipartJson(response);
-      if (receipt.status === 'sent') return;
-      if (receipt.status === 'failed')
-        throw new Error('ZIP part ' + part.number + ' transmission failed.');
-      if (receipt.status === 'waiting' && Date.now() - startedAt >= 60000)
-        throw new Error('ZIP part ' + part.number + ' was not requested by the browser. Check download permissions and try again.');
-      if (receipt.status !== 'waiting' && receipt.status !== 'sending')
-        throw new Error('Unknown ZIP transfer status.');
-      var progress = receipt.status === 'waiting'
-        ? 'Starting ZIP part ' + part.number + '…'
-        : 'Downloading ZIP part ' + part.number + '… ' +
-          (receipt.bytesSent / 1048576).toFixed(1) + ' / ' +
-          (receipt.totalBytes / 1048576).toFixed(1) + ' MiB.';
-      showMultipartStatus(progress, oversized > 0);
-      await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+  async function transferPart(state, part) {
+    var line = document.createElement('div');
+    var label = part.fileName + ' — ' + (part.bytes / 1048576).toFixed(2) + ' MiB' +
+      (part.exceedsLimit ? ' (exceeds limit)' : '');
+    line.textContent = label + ' — Starting…';
+    if (part.exceedsLimit) line.classList.add('text-warning');
+    multipartParts.appendChild(line);
+    multipartParts.hidden = false;
+    showMultipartStatus('');
+    try {
+      // Keep the isolated attachment frame and receipt-based sequencing.
+      attachmentFrame().src = multipartUrl('MultipartPart', {
+        exportId: state.exportId, number: part.number, tracked: 'true'
+      });
+      var startedAt = Date.now();
+      while (true) {
+        var response = await fetch(multipartUrl('MultipartTransferStatus', {
+          exportId: state.exportId, number: part.number
+        }), { credentials: 'same-origin', cache: 'no-store' });
+        var receipt = await multipartJson(response);
+        if (receipt.status === 'sent') {
+          line.textContent = label + ' — DONE';
+          return;
+        }
+        if (receipt.status === 'failed')
+          throw new Error('ZIP part ' + part.number + ' transmission failed.');
+        if (receipt.status === 'waiting' && Date.now() - startedAt >= 60000)
+          throw new Error('ZIP part ' + part.number + ' was not requested by the browser. Check download permissions and try again.');
+        if (receipt.status !== 'waiting' && receipt.status !== 'sending')
+          throw new Error('Unknown ZIP transfer status.');
+        var progress = receipt.status === 'waiting'
+          ? 'Starting…'
+          : 'Downloading… ' + (receipt.bytesSent / 1048576).toFixed(1) + ' / ' +
+            (receipt.totalBytes / 1048576).toFixed(1) + ' MiB.';
+        line.textContent = label + ' — ' + progress;
+        await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      }
+    } catch (error) {
+      line.textContent = label + ' — NOT CONFIRMED';
+      line.classList.add('text-warning');
+      throw error;
     }
   }
   archiveForm.addEventListener('submit', async function (event) {
     if (multipartBusy) { event.preventDefault(); return; }
-    if (Number(maxZip.value) === 0) { showMultipartStatus(''); return; }
+    if (Number(maxZip.value) === 0) { clearMultipartParts(); showMultipartStatus(''); return; }
     event.preventDefault();
     if (!archiveForm.reportValidity()) return;
     var button = event.submitter;
@@ -210,6 +232,7 @@
     maxZip.disabled = true;
     var transferred = 0;
     var oversized = 0;
+    clearMultipartParts();
     try {
       showMultipartStatus('Preparing ZIP downloads…');
       var state = await multipartRequest('MultipartStart', values);
@@ -235,7 +258,7 @@
         for (var i = transferred; i < state.parts.length; i++) {
           var part = state.parts[i];
           if (part.exceedsLimit) oversized++;
-          await transferPart(state, part, oversized);
+          await transferPart(state, part);
           transferred++;
         }
         if (state.complete) break;

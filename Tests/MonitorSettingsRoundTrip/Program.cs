@@ -56,6 +56,13 @@ internal static class Program
         }
         finally { Directory.Delete(root, true); }
       });
+      Check("PT Data opens with seven days selected rather than all available history", () =>
+      {
+        var page = new Monitor.Pages.PTDataModel();
+        Require(page.HistoryCount == 7 && page.HistoryUnit == "days");
+        Require(Monitor._Internal.ExportHistoryPeriod.TryFromInput(page.HistoryCount,
+          page.HistoryUnit, DateTime.UtcNow, out string range, out _) && range == "7d");
+      });
       Check("Logs SSE handler returns an action result instead of rendering the page after streaming", () =>
       {
         var method = typeof(Monitor.Pages.LogsModel).GetMethod("OnGetStreamAsync");

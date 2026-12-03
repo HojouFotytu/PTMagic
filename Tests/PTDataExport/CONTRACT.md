@@ -1,5 +1,11 @@
 # PT history exporter: verified contract and rebuild
 
+## December 3 — Download layout, per-part completion and PT Data period default
+
+The Logs download form has two rows: history period and unit, followed by maximum ZIP size and the two download buttons. Both use the same selected period and limit. Positive-limit exports show one persistent progress line per prepared ZIP with its actual filename and finalized size in MiB. Append DONE to that same line only on the existing server `sent` receipt; unconfirmed transfers are explicitly labeled NOT CONFIRMED. Keep completed lines and the final batch summary, clear them for a new export, and preserve the existing zero-limit direct-download path. No manual download controls, ZIP packing, range selection, receipt protocol or browser-permission changes. DONE confirms the completed server response, not local disk persistence.
+
+PT Data defaults to Days with the unchanged count of 7; Weeks, Months and All available remain selectable. Added MonitorSettingsRoundTrip coverage for the page default and a Node-based UI regression (`node --test Tests/PTDataExport/multipart-ui.test.cjs`) for layout, sequential receipts, persistent completed lines, failure, and new-export reset. Native solution build and real-browser deployment acceptance pending.
+
 ## November 28 — Enforce fresh multipart requests and provide direct disk export
 
 Operator reports three ZIPs regardless of period or size. No fixed three-part limit exists in the inspected source; the reported failure remains unlocalized. Positive web export requests now bind explicit form-only period and cap inputs, reject missing values instead of silently selecting all history, record immutable server-applied selection in each batch, validate identity/selection/progress before every browser transfer, and include the applied range and cap in ZIP filenames and server logs. Inputs are frozen during an existing request. No new UI panels, prompts or manual download steps.

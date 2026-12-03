@@ -8,7 +8,7 @@ namespace Monitor.Pages
   public class PTDataModel : _Internal.BasePageModelSecure
   {
     [BindProperty] public int HistoryCount { get; set; } = 7;
-    [BindProperty] public string HistoryUnit { get; set; } = "all";
+    [BindProperty] public string HistoryUnit { get; set; } = "days";
     [BindProperty] public bool IncludeBuys { get; set; } = true;
     [BindProperty] public bool IncludeSales { get; set; } = true;
     [BindProperty] public bool IncludeCurrentPositions { get; set; } = true;
