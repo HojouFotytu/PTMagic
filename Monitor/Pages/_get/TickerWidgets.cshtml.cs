@@ -5,16 +5,16 @@ using Core.Main.DataObjects;
 using Core.Main.DataObjects.PTMagicData;
 using System.IO; 
 using Microsoft.AspNetCore.Hosting; 
-using System.Threading;
+using Core.Helper;
+using Core.Main;
 
 namespace Monitor.Pages {
   public class TickerWidgetsModel : _Internal.BasePageModelSecureAJAX {
     public ProfitTrailerData PTData = null;
     public List<string> MarketsWithSingleSettings = new List<string>();
     private readonly IWebHostEnvironment _hostingEnvironment; 
-    private Mutex mutex = new Mutex(false, "analyzerStateMutex");
 
-    public TickerWidgetsModel(IWebHostEnvironment hostingEnvironment) // Add this constructor
+    public TickerWidgetsModel(IWebHostEnvironment hostingEnvironment)
     {
         _hostingEnvironment = hostingEnvironment;
     }
@@ -25,32 +25,20 @@ namespace Monitor.Pages {
       
       BindData();
     }
-    public bool IsAnalyzerRunning()
+    public bool? IsAnalyzerRunning()
     {
-        bool ownsMutex = false;
-        try
-        {
-            // Try to acquire the mutex.
-            ownsMutex = mutex.WaitOne(0);
+      if (String.IsNullOrEmpty(_hostingEnvironment.WebRootPath))
+        return null;
+      string ptMagicRoot = Directory.GetParent(_hostingEnvironment.WebRootPath)?.Parent?.FullName;
+      if (ptMagicRoot == null)
+        return null;
 
-            string webRootParent = Directory.GetParent(_hostingEnvironment.WebRootPath).FullName;
-            string ptMagicRoot = Directory.GetParent(webRootParent).FullName;
-            string analyzerStatePath = Path.Combine(ptMagicRoot, "_data", "AnalyzerState");
-            if (System.IO.File.Exists(analyzerStatePath))
-            {
-                string state = System.IO.File.ReadAllText(analyzerStatePath);
-                return state == "1";
-            }
-            return false;
-        }
-        finally
-        {
-            // Only release the mutex if this thread owns it.
-            if (ownsMutex)
-            {
-                mutex.ReleaseMutex();
-            }
-        }
+      int? state = AnalyzerStateFile.Read(Path.Combine(ptMagicRoot, Constants.PTMagicPathData));
+      if (state == Constants.PTMagicBotState_Running)
+        return true;
+      if (state == Constants.PTMagicBotState_Idle)
+        return false;
+      return null;
     }
 
     private void BindData() {

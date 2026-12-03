@@ -1,5 +1,11 @@
 # PTMagic 2.10 — Cumulative release changes
 
+## December 3 — Complete Linux AnalyzerState lock migration for Monitor
+
+Following the November 30 server reboot, requests to `/_get/TickerWidgets` failed at the page model constructor because its remaining named `analyzerStateMutex` required a missing `/run/user/1000`. Requests later recovered as the runtime environment changed. The earlier Core-only migration (`b15f598`) did not remove this reader-side dependency. Move the existing state-write protocol into shared `Core.Helper.AnalyzerStateFile` and have Core and Monitor acquire the same persistent exclusive `_data/AnalyzerState.lock` for the same instance. Readers use a short 250 ms retry budget, never read without the lock, and report unavailable state for missing, inaccessible, malformed or unrecognized state instead of failing the ticker request. Summary-based health remains in effect; an unavailable state is identified in the Health tooltip. Known running/idle behavior, delivery tooltip and cog precedence remain unchanged. The integer state format and writer's 10-second retry budget remain unchanged. Do not delete the lock sentinel. No trading, configuration delivery or raid scheduling changes.
+
+Added actual page-model regression to MonitorSettingsRoundTrip and shared-reader assertions to ConfigurationLifecycle. Native .NET build/test and Linux PM2 reboot without a login session remain pending. Rebuild/redeploy both Core and Monitor as a matching release; the deployed server was not modified by this source correction.
+
 ## November 28 — Enforce fresh multipart requests and provide direct disk export
 
 Operator reports three ZIPs regardless of period or size. No fixed three-part limit exists in the inspected source; the reported failure remains unlocalized. Positive web export requests now bind explicit form-only period and cap inputs, reject missing values instead of silently selecting all history, record immutable server-applied selection in each batch, validate identity/selection/progress before every browser transfer, and include the applied range and cap in ZIP filenames and server logs. Inputs are frozen during an existing request. No new UI panels, prompts or manual download steps.

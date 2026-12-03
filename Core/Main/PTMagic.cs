@@ -189,38 +189,10 @@ namespace Core.Main
         _state = value;
       }
     }
-   public void WriteStateToFile()
-{
-    // A named OS mutex can depend on /run/user/<uid> on Linux and fail while
-    // constructing PTMagic when the PM2 process has no login-session runtime dir.
-    // A persistent lock file preserves inter-process exclusion for the same
-    // _data directory on Windows and Linux. Do not delete it after releasing:
-    // another process may already be waiting on the same file.
-    string dirPath = "_data";
-    Directory.CreateDirectory(dirPath);
-    string statePath = Path.Combine(dirPath, "AnalyzerState");
-    string lockPath = Path.Combine(dirPath, "AnalyzerState.lock");
-
-    FileStream stateLock = null;
-    var wait = System.Diagnostics.Stopwatch.StartNew();
-    while (stateLock == null)
+    public void WriteStateToFile()
     {
-        try
-        {
-            stateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (IOException) when (wait.Elapsed < TimeSpan.FromSeconds(10))
-        {
-            Thread.Sleep(50);
-        }
+      AnalyzerStateFile.Write(Constants.PTMagicPathData, this.State);
     }
-
-    using (stateLock)
-    {
-        File.WriteAllText(statePath, this.State.ToString());
-    }
-}
-
 
     public int RunCount
     {

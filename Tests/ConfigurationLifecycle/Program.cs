@@ -30,6 +30,7 @@ internal static class Program
         fixture.Bot.State = 3;
         fixture.Bot.WriteStateToFile();
         Require(File.Exists(lockPath) && File.ReadAllText(statePath) == "3");
+        Require(AnalyzerStateFile.Read(dataDir) == 3);
 
         // Hold the same file independently: the production writer must wait,
         // keep the previous state intact, and then finish after release.
@@ -49,6 +50,7 @@ internal static class Program
         }
         Require(secondWrite.Wait(TimeSpan.FromSeconds(5)));
         Require(File.ReadAllText(statePath) == "7" && File.Exists(lockPath));
+        Require(AnalyzerStateFile.Read(dataDir) == 7);
 
         // Different fixture directories must not contend on one old global lock.
         using var independent = new Fixture();

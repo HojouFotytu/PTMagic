@@ -17,6 +17,45 @@ internal static class Program
   {
     try
     {
+      Check("Ticker reads the shared AnalyzerState lock without a named mutex", () =>
+      {
+        string root = Path.Combine(Path.GetTempPath(), "PTMagic-TickerState-" + Guid.NewGuid().ToString("N"));
+        string first = Path.Combine(root, "first");
+        string second = Path.Combine(root, "second");
+        string firstData = Path.Combine(first, Constants.PTMagicPathData);
+        string secondData = Path.Combine(second, Constants.PTMagicPathData);
+        string firstWeb = Path.Combine(first, "Monitor", "wwwroot");
+        string secondWeb = Path.Combine(second, "Monitor", "wwwroot");
+        Directory.CreateDirectory(firstWeb);
+        Directory.CreateDirectory(secondWeb);
+        try
+        {
+          var ticker = new Monitor.Pages.TickerWidgetsModel(new TickerEnvironment { WebRootPath = firstWeb });
+          var other = new Monitor.Pages.TickerWidgetsModel(new TickerEnvironment { WebRootPath = secondWeb });
+          Require(ticker.IsAnalyzerRunning() == null && !Directory.Exists(firstData));
+          Directory.CreateDirectory(firstData);
+          Require(ticker.IsAnalyzerRunning() == null);
+          AnalyzerStateFile.Write(firstData, Constants.PTMagicBotState_Running);
+          AnalyzerStateFile.Write(secondData, Constants.PTMagicBotState_Idle);
+          Require(ticker.IsAnalyzerRunning() == true && other.IsAnalyzerRunning() == false);
+          string lockPath = Path.Combine(firstData, "AnalyzerState.lock");
+          using (var held = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+          {
+            Require(ticker.IsAnalyzerRunning() == null);
+            Require(other.IsAnalyzerRunning() == false);
+          }
+          Require(File.Exists(lockPath) && ticker.IsAnalyzerRunning() == true);
+          AnalyzerStateFile.Write(firstData, Constants.PTMagicBotState_Idle);
+          Require(ticker.IsAnalyzerRunning() == false);
+          File.WriteAllText(Path.Combine(firstData, "AnalyzerState"), "invalid");
+          Require(ticker.IsAnalyzerRunning() == null);
+          AnalyzerStateFile.Write(firstData, 9);
+          Require(ticker.IsAnalyzerRunning() == null);
+          File.Delete(Path.Combine(firstData, "AnalyzerState"));
+          Require(ticker.IsAnalyzerRunning() == null && File.Exists(lockPath));
+        }
+        finally { Directory.Delete(root, true); }
+      });
       Check("Logs SSE handler returns an action result instead of rendering the page after streaming", () =>
       {
         var method = typeof(Monitor.Pages.LogsModel).GetMethod("OnGetStreamAsync");
@@ -444,6 +483,18 @@ internal static class Program
     }
     finally { Directory.Delete(directory, true); }
   }
+  private sealed class TickerEnvironment : Microsoft.AspNetCore.Hosting.IWebHostEnvironment
+  {
+    public string WebRootPath { get; set; } = "";
+    public Microsoft.Extensions.FileProviders.IFileProvider WebRootFileProvider { get; set; } =
+      new Microsoft.Extensions.FileProviders.NullFileProvider();
+    public string ApplicationName { get; set; } = "MonitorSettingsRoundTrip";
+    public string EnvironmentName { get; set; } = "Development";
+    public string ContentRootPath { get; set; } = "";
+    public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+      new Microsoft.Extensions.FileProviders.NullFileProvider();
+  }
+
   private static void Equal(object expected, object actual) => Require(JToken.DeepEquals(JToken.FromObject(expected), JToken.FromObject(actual)));
   private static void Require(bool condition) { if (!condition) throw new InvalidOperationException("Assertion failed."); }
   private static void Check(string name, Action test) { test(); _passed++; Console.WriteLine("PASS " + name); }

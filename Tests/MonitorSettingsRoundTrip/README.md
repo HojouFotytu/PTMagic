@@ -1,5 +1,9 @@
 # Monitor settings form acceptance
 
+## December 3 — Linux reboot ticker state regression (source only)
+
+Instantiate the production `TickerWidgetsModel` against two isolated instance directories and the shared `AnalyzerStateFile` protocol. Verify missing directories and state, running and idle states, contention without a request exception, independent instance locks, recovery after release, malformed/unknown integer state, and persistent lock sentinel. The ticker no longer creates `analyzerStateMutex` and does not require `/run/user/<uid>`. Missing or unavailable state does not change the summary-based health rules; Health tooltip identifies unavailable state. Native build, harness and logged-out Linux PM2 reboot acceptance pending.
+
 ## November 26 Global Description and ticker metadata — source only
 
 Production `GlobalSetting.Description` is an optional string persisted by `AnalyzerSettingsForm` and edited in the Monitor Global Settings form, including the Default Global. Ticker Global (i) uses the HTML-escaped description, preserves instance/delivery/SOM context, and no longer displays name hover on the text; SMS ticker text hover removed while SMS info icon stays. The Settings strategy repository subsequently advanced both Analyzer metadata versions to 0.10.3 with CONDITION/RESPONSE Description strings (18 LONG, 20 SHORT). The previously reported native **28-check PASS** predates these changes. Additional description roundtrip regression was added in source; the current suite count and new PASS have NOT been confirmed by a user run. Live Monitor behavior/installed schema must be verified after upgrading the application, otherwise old engine/Monitor builds may ignore descriptions.

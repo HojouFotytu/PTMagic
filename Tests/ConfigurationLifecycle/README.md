@@ -1,5 +1,9 @@
 # Configuration delivery and raid lifecycle acceptance
 
+## December 3 — Complete shared AnalyzerState locking (runtime verification pending)
+
+The Core writer delegates to `Core.Helper.AnalyzerStateFile`; Monitor uses the same persistent per-instance `_data/AnalyzerState.lock` for reads. The production writer regression additionally reads states through the shared helper. MonitorSettingsRoundTrip exercises the actual ticker page model for running, idle, missing or malformed state, independent instance paths and locked reads. Reader lock acquisition has a 250 ms retry budget; unavailable state preserves summary-based health and is disclosed in the Health tooltip. The writer retains its 10-second retry budget and integer state format. Do not delete the lock sentinel. New source tests are not recorded as executed. Verify both suites and Linux PM2 reboot without a login session.
+
 ## Dev 17 final source/acceptance checkpoint — November 27
 
 Source `a89b7b9` (latest executable/UI code); the only new owner-run receipt is partial 55 PASS then obsolete assertion at `df26022`. `bf6d25d` corrected the test to exercise a distinct recovery payload and preserve prior acknowledged provisional state on failure. Rerun on current source required; do not mark full PASS. Dev 17 additionally tests earlier unknown Global vs later definite match, in-flight fresh recovery after watchdog, and fresh provisional SMS retention without FAILSAFE. Ticker source test checks delivery text/qualifier relocation and running cog precedence. Open: verify actual browser, complete acknowledgement/retry, native entry and exit behavior; ticker SMS count still uses legacy incomplete-data gate in its page model, unlike StatusSummary. No test output for new cases after the failure.

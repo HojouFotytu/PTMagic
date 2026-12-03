@@ -61,9 +61,13 @@
   }
   // Running state controls the icon shape, independently of the last
   // acknowledged delivery's quality. Retain the warning color if needed.
-  if (Model.IsAnalyzerRunning()) {
+  bool? analyzerRunning = Model.IsAnalyzerRunning();
+  if (analyzerRunning == true) {
     ptMagicHealthIcon = "fa-cog fa-spin";
     ptMagicHealthTooltip = "Raid in progress. " + ptMagicHealthTooltip;
+  } else if (!analyzerRunning.HasValue) {
+    // Summary-based health still applies when the current state is unavailable.
+    ptMagicHealthTooltip += " Analyzer state unavailable.";
   }
   ptMagicHealthTooltip += " " + (deliveredToPT ? "Delivered to PT" : "Not Delivered to PT") +
     (Model.Summary.ConfirmedIncompleteData ? " (Incomplete Data)" : "") + ".";
