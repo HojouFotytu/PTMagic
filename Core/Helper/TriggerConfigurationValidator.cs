@@ -24,6 +24,10 @@ namespace Core.Helper
         return errors;
       }
 
+      if (!MarketTrendTimeframe.IsSupportedSource(settings.MarketAnalyzer.CandleIntervalMinutes))
+        errors.Add("MarketAnalyzer.CandleIntervalMinutes must be 3 or 5; configured value: " +
+          settings.MarketAnalyzer.CandleIntervalMinutes + ".");
+
       Dictionary<string, MarketTrend> trends = new Dictionary<string, MarketTrend>(StringComparer.OrdinalIgnoreCase);
       foreach (MarketTrend trend in settings.MarketAnalyzer.MarketTrends)
       {
@@ -36,9 +40,6 @@ namespace Core.Helper
           errors.Add("Duplicate MarketTrend name '" + trend.Name + "' (names are case-insensitive).");
         }
         if (trend != null) ValidateMetricParameters(trend, errors);
-        if (trend != null && String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
-          && (trend.TrendMinutes <= 0 || trend.TrendMinutes % 5 != 0))
-          errors.Add("MarketTrend '" + trend.Name + "' TrendMinutes must be a positive multiple of 5 for normalized Exchange analysis.");
       }
 
       if (settings.GlobalSettings == null)
@@ -168,6 +169,7 @@ namespace Core.Helper
     {
       List<string> warnings = new List<string>();
       if (settings?.MarketAnalyzer?.MarketTrends == null) return warnings;
+      warnings.AddRange(MarketTrendTimeframe.GetIssues(settings).Select(issue => issue.Message));
       foreach (GlobalSetting setting in settings.GlobalSettings ?? new List<GlobalSetting>())
       {
         if (setting == null) continue;

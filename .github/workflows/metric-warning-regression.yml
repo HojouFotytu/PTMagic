@@ -4,6 +4,18 @@ on:
     branches: [phase1/market-data-foundation]
     paths:
       - 'Core/MarketAnalyzer/BinanceFuturesMarketUniverse.cs'
+      - 'Core/MarketAnalyzer/MarketData/**'
+      - 'Core/DataObjects/PTMagicData.cs'
+      - 'Core/Helper/TriggerConfigurationValidator.cs'
+      - 'Monitor/Configuration/AnalyzerSettingsForm.cs'
+      - 'Monitor/Pages/SettingsAnalyzer.cshtml'
+      - 'Monitor/Pages/MarketAnalyzer.cshtml*'
+      - 'Tests/NormalizedWarmStartCache/**'
+      - 'Tests/NormalizedPriceTrendMigration/**'
+      - 'Tests/TriggerConfigurationValidation/**'
+      - 'Tests/MonitorSettingsRoundTrip/**'
+      - 'Tests/Phase2AdaptiveAcquisition/**'
+      - 'Tests/Phase2Funding/**'
       - 'Core/MarketAnalyzer/MarketData/NewMarketHistoryDiagnostics.cs'
       - 'Core/MarketAnalyzer/MarketData/RaidMetricWarnings.cs'
       - 'Core/MarketAnalyzer/MarketData/MarketTrendHistoryRequirements.cs'
@@ -25,8 +37,16 @@ jobs:
       - name: Build full PTMagic solution
         run: dotnet build PTMagic.sln --configuration Release
       - name: Run metric-warning regression (including new listings)
-        run: dotnet run --project Tests/Phase1MetricWarnings/Phase1MetricWarnings.csproj --configuration Release --no-build
+        run: dotnet run --project Tests/Phase1MetricWarnings/Phase1MetricWarnings.csproj --configuration Release
       - name: Run Phase 1C source-validity regression
-        run: dotnet run --project Tests/Phase1COhlcv/Phase1COhlcv.csproj --configuration Release --no-build
+        run: dotnet run --project Tests/Phase1COhlcv/Phase1COhlcv.csproj --configuration Release
       - name: Run configuration decision and delivery lifecycle regression
-        run: dotnet run --project Tests/ConfigurationLifecycle/ConfigurationLifecycle.csproj --configuration Release --no-build
+        run: dotnet run --project Tests/ConfigurationLifecycle/ConfigurationLifecycle.csproj --configuration Release
+
+      - name: Run selectable candle source and dependent metric regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for project in NormalizedPriceTrendMigration NormalizedWarmStartCache TriggerConfigurationValidation MonitorSettingsRoundTrip Phase2AdaptiveAcquisition Phase2Funding Phase1TriggerLogic; do
+            dotnet run --project Tests/$project/$project.csproj --configuration Release
+          done

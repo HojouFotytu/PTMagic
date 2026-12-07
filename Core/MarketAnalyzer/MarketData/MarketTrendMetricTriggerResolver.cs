@@ -214,6 +214,14 @@ namespace Core.MarketAnalyzer.MarketData
         return false;
       }
 
+      string incompatible = MarketTrendTimeframe.Incompatibility(marketTrend,
+        MarketTrendTimeframe.SourceInterval(configuration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes));
+      if (incompatible != null)
+      {
+        error = incompatible;
+        return false;
+      }
+
       if (!BinanceFuturesAnalyticsRuntime.ValidateMetricReference(marketTrend, metric, globalSettingContext, out error))
       {
         error += " (MarketTrend='" + marketTrend.Name + "', requested metric='" + normalizedMetric +

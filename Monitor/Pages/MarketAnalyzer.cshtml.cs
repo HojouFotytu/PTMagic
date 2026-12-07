@@ -67,6 +67,7 @@ namespace Monitor.Pages
     public bool TryGetAssetPriceTrend(string market, string trendName, out double value)
     {
       value = 0;
+      if (IsIncompatibleTrend(trendName)) return false;
       if (GetAssetTableMarketSummary(market)?.MarketTrendChanges != null
         && GetAssetTableMarketSummary(market).MarketTrendChanges.TryGetValue(trendName, out double summaryValue)
         && Double.IsFinite(summaryValue))
@@ -85,6 +86,7 @@ namespace Monitor.Pages
     public bool TryGetGlobalPriceTrend(string trendName, out double value)
     {
       value = 0;
+      if (IsIncompatibleTrend(trendName)) return false;
       if (Summary?.MarketTrendChanges != null
         && Summary.MarketTrendChanges.TryGetValue(trendName, out List<MarketTrendChange> history)
         && history != null && history.Count > 0)
@@ -617,11 +619,18 @@ namespace Monitor.Pages
       BindData();
     }
 
+    private readonly HashSet<string> _incompatibleTrends = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public bool IsIncompatibleTrend(string name) => _incompatibleTrends.Contains(name ?? "");
+
     private void BindData()
     {
       PTData = this.PtDataObject;
       MiscData = this.PTData.Misc;  
       MarketTrends = PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.MarketTrends.OrderBy(mt => mt.TrendMinutes).ThenByDescending(mt => mt.Platform).ToList();
+
+      _incompatibleTrends.Clear();
+      foreach (var issue in MarketTrendTimeframe.GetIssues(PTMagicConfiguration.AnalyzerSettings))
+        _incompatibleTrends.Add(issue.TrendName);
 
       if (PTMagicConfiguration.GeneralSettings.Application.Exchange.Equals("BinanceFutures", StringComparison.InvariantCultureIgnoreCase))
       {
@@ -638,6 +647,8 @@ namespace Monitor.Pages
           String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)))
       {
         LoadMarketTrendAnalytics();
+        if (Analytics?.Trends != null)
+          foreach (var name in _incompatibleTrends) Analytics.Trends.Remove(name);
       }
 
       BuildInlineAssetMetricRows();
@@ -690,7 +701,7 @@ namespace Monitor.Pages
             int mtIndex = 0;
             foreach (MarketTrend mt in MarketTrends)
             {
-                if (mt.DisplayGraph)
+                if (mt.DisplayGraph && !IsIncompatibleTrend(mt.Name))
                 {
                     string lineColor = mtIndex < Constants.ChartLineColors.Length
                         ? Constants.ChartLineColors[mtIndex]

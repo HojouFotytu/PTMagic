@@ -102,6 +102,8 @@ internal static class Program
     Check(Limit("BinanceFutures", "5m", 1154) == 1000 &&
       Limit("BinanceFutures", "5m", 154) == 154,
       "Cold 96-hour history should require two Futures pages, not three.");
+    Check(Limit("BinanceFutures", "3m", 1154) == 1000 && Limit("BinanceFutures", "3m", 154) == 154,
+      "3m Futures acquisition retains efficient pagination.");
     Check(Limit("BinanceFutures", "5m", 3) == 3 &&
       Limit("BinanceFutures", "5m", 0) == 0,
       "Incremental and no-work request limits must be preserved.");

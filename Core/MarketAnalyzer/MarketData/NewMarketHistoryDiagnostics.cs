@@ -70,7 +70,7 @@ namespace Core.MarketAnalyzer.MarketData
 
       // Only markets with a current invalid asset measurement need source
       // inspection. Reuse one immutable store snapshot across trend horizons
-      // to avoid sorting and allocating 5m histories thousands of times.
+      // to avoid sorting and allocating source histories thousands of times.
       var snapshots = new Dictionary<string, MarketDataSeriesSnapshot>(StringComparer.OrdinalIgnoreCase);
       foreach (MarketTrendAnalysisSnapshot analysis in analyses.Values.Where(a => a != null))
       {

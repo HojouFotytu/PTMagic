@@ -33,6 +33,7 @@ internal static class Program
       TestFiatPriceTrend();
       TestFiatMissingConversionFailsClosed();
       TestTrendMinutesMustBeDivisibleByFive();
+      TestThreeMinuteSource();
       Console.WriteLine("Normalized PriceTrend migration tests passed: " + passed + ".");
       return 0;
     }
@@ -330,6 +331,34 @@ internal static class Program
     }
     MarketTrendTimeframe.Validate(new MarketTrend { Name = "FiveMinutes",
       TrendMinutes = 5, Platform = "Exchange" }, Interval);
+    passed++;
+  }
+
+  private static void TestThreeMinuteSource()
+  {
+    var interval = TimeSpan.FromMinutes(3);
+    var store = new MarketDataStore(100);
+    for (int i = 0; i <= 20; i++)
+    {
+      var open = Start.AddMinutes(i * 3);
+      double price = 100 + i;
+      store.UpsertCandle(new MarketCandle
+      {
+        Symbol = "BTCUSDT", Interval = interval, OpenTimeUtc = open,
+        CloseTimeUtc = open.Add(interval).AddMilliseconds(-1), Open = price,
+        High = price, Low = price, Close = price, QuoteVolume = 1000, BaseVolume = 10,
+        TradeCount = 10, IsClosed = true
+      });
+    }
+    var trend = new MarketTrend { Name = "TwentyOne", TrendMinutes = 21, Metrics = "PriceTrend" };
+    var result = MarketTrendAnalyticsEngine.Calculate(trend, new[] { "BTCUSDT" },
+      new[] { "BTCUSDT" }, store, interval, Start.AddMinutes(63).AddSeconds(1));
+    Near(result.MarketMetrics["PriceTrend"], (120.0 / 113.0 - 1) * 100, "3m 21-minute global return");
+    Near(result.AssetMetrics["BTCUSDT"]["PriceTrend"], (120.0 / 113.0 - 1) * 100, "3m 21-minute asset return");
+    trend.TrendMinutes = 20;
+    Assert(MarketTrendTimeframe.Incompatibility(trend, interval).Contains("18m or 21m"),
+      "Incompatible trend must explicitly identify valid alternatives");
+    Assert(new MarketAnalyzer().CandleIntervalMinutes == 5, "Omitted source defaults to 5m");
     passed++;
   }
 

@@ -63,7 +63,7 @@ namespace Core.MarketAnalyzer
 
         Dictionary<string, Market> markets = BuildMarkets(exchangeName, mainMarket, mainCurrencyPrice, jsonArray, result, log, logIncorrectBaseCurrency, caseSensitiveBaseMatch, ref lastMarket);
         // Filter before first-seen queries, historical 1m backfill and normalized
-        // 5m acquisition. The Binance ticker/metadata lookup remains broad.
+        // OHLCV acquisition. The Binance ticker/metadata lookup remains broad.
         if (marketEligible != null)
         {
           int discovered = markets.Count;
@@ -75,12 +75,12 @@ namespace Core.MarketAnalyzer
         }
         await CheckFirstSeenDatesAsync(exchangeName, apiBase, markets, marketInfos, systemConfiguration, log, cancellationToken).ConfigureAwait(false);
         BaseAnalyzer.SaveMarketInfosToFile(marketInfos, systemConfiguration, log);
-        // Normalized Exchange MarketTrends need exact 5m history, not 96h
+        // Normalized Exchange MarketTrends need exact normalized OHLCV history, not 96h
         // of separate legacy 1m historical files. Retain the current ticker
         // snapshot for legacy 24h volume/SMS compatibility.
         if (skipLegacyHistoricalRebuild)
           log.DoLogInfo(exchangeName + " - Skipping legacy 1m historical reconstruction; " +
-            "normalized 5m history is refreshed separately.");
+            "normalized OHLCV history is refreshed separately.");
         else
           await CheckForMarketDataRecreationAsync(exchangeName, apiBase, mainMarket,
             markets, systemConfiguration, log, supportsUsdMainMarket,

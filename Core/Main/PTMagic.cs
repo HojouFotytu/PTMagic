@@ -745,7 +745,11 @@ namespace Core.Main
       }
       foreach (string warning in TriggerConfigurationValidator.GetMetricWarnings(this.PTMagicConfiguration.AnalyzerSettings))
         this.Log.DoLogWarn("Analyzer metric configuration: " + warning);
-      if (!result) return false;
+      if (!result)
+      {
+        this.Log.DoLogError("Analyzer startup blocked by invalid configuration; no raids will run until corrected.");
+        return false;
+      }
 
       //Import Initial ProfitTrailer Information(Deactivated for now)
       //SettingsAPI.GetInitialProfitTrailerSettings(this.PTMagicConfiguration);
@@ -1175,6 +1179,19 @@ namespace Core.Main
               // Group metric problems here instead of repeating per-pair trigger warnings.
               if (BinanceFuturesAnalyticsRuntime.IsSupportedExchange(this.PTMagicConfiguration.GeneralSettings.Application.Exchange))
               {
+                var timeframeIssues = MarketTrendTimeframe.GetIssues(this.PTMagicConfiguration.AnalyzerSettings);
+                this.Log.DoLogInfo("+ OHLCV candle interval: " +
+                  this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes + "m");
+                if (timeframeIssues.Count > 0)
+                {
+                  this.Log.DoLogWarn("+ Invalid MarketTrends: " + timeframeIssues.Count + " (" +
+                    String.Join(", ", timeframeIssues.Select(issue => issue.TrendName)) + "); affected GlobalSettings: " +
+                    timeframeIssues.SelectMany(issue => issue.GlobalSettings).Distinct(StringComparer.OrdinalIgnoreCase).Count() +
+                    "; affected SMS (including OffTriggers): " +
+                    timeframeIssues.SelectMany(issue => issue.SingleMarketSettings).Distinct(StringComparer.OrdinalIgnoreCase).Count() +
+                    "; affected held-defense levels: " + timeframeIssues.SelectMany(issue => issue.HeldDefenseLevels).Distinct().Count() +
+                    ". Continuing with available evidence under existing FAILSAFE policy.");
+                }
                 IReadOnlyDictionary<string, Core.MarketAnalyzer.MarketData.MarketTrendAnalysisSnapshot> analyses =
                   Core.MarketAnalyzer.MarketData.BinanceFuturesAnalyticsRuntime.CurrentTrendAnalyses;
                 // Only Futures supplies verified onboard dates; do not infer
@@ -1185,6 +1202,8 @@ namespace Core.Main
                     ? Core.MarketAnalyzer.MarketData.NewMarketHistoryClassification.Analyze(
                         analyses, Core.MarketAnalyzer.MarketData.BinanceFuturesAnalyticsRuntime.DataService.Store,
                         Core.MarketAnalyzer.BinanceFuturesMarketUniverse.GetOnboardDateUtc,
+                        sourceInterval: MarketTrendTimeframe.SourceInterval(
+                          this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes),
                         deltas: BinanceFuturesAnalyticsRuntime.CurrentDeltaAnalyses)
                     : null;
                 IReadOnlyList<string> warnings = this._raidMetricWarnings.BuildLines(analyses, newMarketHistory,
@@ -1300,7 +1319,15 @@ namespace Core.Main
 
         try
         {
-          PTMagicConfiguration = new PTMagicConfiguration();
+          var candidate = new PTMagicConfiguration();
+          if (!MarketTrendTimeframe.IsSupportedSource(candidate.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes))
+          {
+            Log.DoLogError("Rejected Analyzer reload: MarketAnalyzer.CandleIntervalMinutes=" +
+              candidate.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes +
+              " is invalid; select 3 or 5. Retaining the previous configuration and candle resolution.");
+            return false;
+          }
+          PTMagicConfiguration = candidate;
 
           GlobalSetting defaultSetting = this.PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Find(s => s.SettingName.Equals("default", StringComparison.InvariantCultureIgnoreCase));
           if (defaultSetting == null)
@@ -1341,7 +1368,7 @@ namespace Core.Main
         }
         catch (Exception ex)
         {
-          Log.DoLogCritical("Error loading new configuration!", ex);
+          Log.DoLogCritical("Error loading new configuration! " + ex.Message, ex);
         }
       }
       else
@@ -1495,20 +1522,10 @@ namespace Core.Main
 
     private async Task BuildMarketDataAsync(CancellationToken cancellationToken = default)
     {
-      // Reject unrepresentable normalized timeframes before any exchange
-      // contact or potentially expensive historical reconstruction.
-      if (BinanceFuturesAnalyticsRuntime.IsSupportedExchange(
-        this.PTMagicConfiguration.GeneralSettings.Application.Exchange))
-      {
-        foreach (MarketTrend trend in this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.MarketTrends
-          ?? new List<MarketTrend>())
-        {
-          if (trend != null && String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase))
-          {
-            MarketTrendTimeframe.Validate(trend, TimeSpan.FromMinutes(5));
-          }
-        }
-      }
+      // The source interval itself must be valid. Incompatible Exchange trends
+      // remain configured but are not evaluated by the normalized runtime.
+      MarketTrendTimeframe.SourceInterval(
+        this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
 
       if (this.PTMagicConfiguration.GeneralSettings.Application.Exchange.Equals("Binance", StringComparison.InvariantCultureIgnoreCase))
       {

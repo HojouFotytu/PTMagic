@@ -4,6 +4,29 @@
   ViewData["Title"] = "";
 }
 
+@{
+  var candleIssues = Core.MarketAnalyzer.MarketData.MarketTrendTimeframe.GetIssues(Model.PTMagicConfiguration.AnalyzerSettings);
+}
+@if (candleIssues.Count > 0)
+{
+  <div class="alert alert-warning">
+    <strong>Invalid MarketTrends — unavailable for evaluation</strong>
+    @foreach (var issue in candleIssues)
+    {
+      <div class="mt-2">
+        @issue.Message
+        <div>GlobalSettings: @(issue.GlobalSettings.Count == 0 ? "None" : String.Join(", ", issue.GlobalSettings))</div>
+        <div>SMS (including OffTriggers): @(issue.SingleMarketSettings.Count == 0 ? "None" : String.Join(", ", issue.SingleMarketSettings))</div>
+        @if (issue.HeldDefenseLevels.Count > 0)
+        {
+          <div>Held-defense levels: @String.Join(", ", issue.HeldDefenseLevels)</div>
+        }
+      </div>
+    }
+    <div>Dependent conditions are unavailable, not false. Existing trigger expression and FAILSAFE policies remain in effect.</div>
+  </div>
+}
+
 @section Styles {
   <link href="@Html.Raw(Model.PTMagicConfiguration.GeneralSettings.Monitor.RootUrl)assets/plugins/tablesaw/css/tablesaw.css" rel="stylesheet" type="text/css" />
   <link href="@Html.Raw(Model.PTMagicConfiguration.GeneralSettings.Monitor.RootUrl)assets/plugins/nvd3/nv.d3.min.css" rel="stylesheet" type="text/css" />
@@ -216,7 +239,15 @@ else
         </thead>
         <tbody>
           @foreach (Core.Main.DataObjects.PTMagicData.MarketTrend marketTrend in Model.MarketTrends.OrderBy(mt => mt.TrendMinutes)) {
-            if (Model.Summary.MarketTrendChanges.ContainsKey(marketTrend.Name)) {
+            if (Model.IsIncompatibleTrend(marketTrend.Name)) {
+              <tr>
+                <td>@marketTrend.Name</td>
+                <td class="text-right">--</td>
+                <td class="text-right">@(marketTrend.TrendMinutes)m</td>
+                <td class="text-right">--</td>
+                <td class="text-right text-warning">INVALID</td>
+              </tr>
+            } else if (Model.Summary.MarketTrendChanges.ContainsKey(marketTrend.Name)) {
               double trendChange = Model.Summary.MarketTrendChanges[marketTrend.Name].OrderByDescending(mtc => mtc.TrendDateTime).First().TrendChange;
               string trendChangeOutput = trendChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US"));
 

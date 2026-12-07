@@ -28,21 +28,21 @@ namespace Core.MarketAnalyzer.MarketData
         || String.Equals(exchange, "BinanceUS", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Task<List<MarketCandle>> GetFiveMinuteMarketCandlesAsync(
-      string exchange, string symbol, int candles, LogHelper log, CancellationToken ct, DateTimeOffset asOfUtc)
+    private static Task<List<MarketCandle>> GetNormalizedMarketCandlesAsync(
+      string exchange, string symbol, TimeSpan interval, int candles, LogHelper log, CancellationToken ct, DateTimeOffset asOfUtc)
     {
       switch (exchange?.ToUpperInvariant())
       {
-        case "BINANCE": return Binance.GetFiveMinuteMarketCandlesAsync(symbol, candles, log, ct, asOfUtc);
-        case "BINANCEUS": return BinanceUS.GetFiveMinuteMarketCandlesAsync(symbol, candles, log, ct, asOfUtc);
-        case "BINANCEFUTURES": return BinanceFutures.GetFiveMinuteMarketCandlesAsync(symbol, candles, log, ct, asOfUtc);
+        case "BINANCE": return Binance.GetNormalizedMarketCandlesAsync(symbol, interval, candles, log, ct, asOfUtc);
+        case "BINANCEUS": return BinanceUS.GetNormalizedMarketCandlesAsync(symbol, interval, candles, log, ct, asOfUtc);
+        case "BINANCEFUTURES": return BinanceFutures.GetNormalizedMarketCandlesAsync(symbol, interval, candles, log, ct, asOfUtc);
         default: throw new ArgumentException("Unsupported normalized Exchange.", nameof(exchange));
       }
     }
 
     private const int SpotRefreshConcurrency = 2;
     private const int FuturesRefreshConcurrency = 4;
-    private static readonly TimeSpan BaseInterval = TimeSpan.FromMinutes(5);
+    private static TimeSpan _activeInterval = TimeSpan.FromMinutes(MarketTrendTimeframe.DefaultSourceMinutes);
     private static readonly object SnapshotLock = new object();
     private static IReadOnlyDictionary<string, MarketTrendDeltaAnalysisSnapshot> _currentDeltaAnalyses =
       new ReadOnlyDictionary<string, MarketTrendDeltaAnalysisSnapshot>(new Dictionary<string, MarketTrendDeltaAnalysisSnapshot>(StringComparer.OrdinalIgnoreCase));
@@ -154,6 +154,9 @@ namespace Core.MarketAnalyzer.MarketData
         throw new ArgumentNullException(nameof(log));
       }
 
+      TimeSpan baseInterval = MarketTrendTimeframe.SourceInterval(
+        systemConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
+      string intervalName = baseInterval.TotalMinutes.ToString(CultureInfo.InvariantCulture) + "m";
       string[] exchangeSymbols = exchangeMarkets
         .Where(symbol => !String.IsNullOrWhiteSpace(symbol))
         .Select(symbol => symbol.Trim().ToUpperInvariant())
@@ -163,11 +166,15 @@ namespace Core.MarketAnalyzer.MarketData
 
       lock (SnapshotLock)
       {
-        if (!String.Equals(_activeExchange, exchangeName, StringComparison.OrdinalIgnoreCase))
+        if (!String.Equals(_activeExchange, exchangeName, StringComparison.OrdinalIgnoreCase) || _activeInterval != baseInterval)
         {
+          // Keep inactive disk caches untouched; only the selected series is held in memory.
           DataServiceInstance.Store.Clear();
+          log.DoLogInfo("Normalized OHLCV source selected: " + exchangeName + " " + intervalName +
+            ". Previous in-memory series released; inactive disk caches retained.");
         }
         _activeExchange = exchangeName;
+        _activeInterval = baseInterval;
         _cachedExchangeSymbols = Array.AsReadOnly(exchangeSymbols);
         _currentUniverse = null;
         _currentAnalysis = null;
@@ -200,7 +207,7 @@ namespace Core.MarketAnalyzer.MarketData
         return;
       }
 
-      int targetHistoryCandles = GetTargetHistoryCandles(storeDataMaxHours);
+      int targetHistoryCandles = GetTargetHistoryCandles(storeDataMaxHours, baseInterval);
       DataServiceInstance.Store.SetMaxCandlesPerSeries(targetHistoryCandles);
 
       // For non-USD quote currencies, a fiat PriceTrend needs aligned
@@ -209,6 +216,7 @@ namespace Core.MarketAnalyzer.MarketData
       bool hasFiatTrends = (systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.MarketTrends
         ?? new List<MarketTrend>()).Any(trend =>
           trend != null && String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
+          && MarketTrendTimeframe.Incompatibility(trend, baseInterval) == null
           && MarketTrendFiatConversion.IsFiat(trend.TrendCurrency));
       string fiatSymbol = hasFiatTrends
         ? MarketTrendFiatConversion.ConversionSymbol(mainMarket) : null;
@@ -226,6 +234,7 @@ namespace Core.MarketAnalyzer.MarketData
       int[] takerTrendMinutes = (systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.MarketTrends
         ?? new List<MarketTrend>())
         .Where(trend => trend != null && String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
+          && MarketTrendTimeframe.Incompatibility(trend, baseInterval) == null
           && (TakerFlowFeatureEngine.HasAnyMetrics(MarketTrendMetricSelection.Select(
             trend, systemConfiguration.AnalyzerSettings)) ||
             FlowPriceConfirmationEngine.HasAnyMetrics(MarketTrendMetricSelection.Select(
@@ -238,9 +247,9 @@ namespace Core.MarketAnalyzer.MarketData
       var refreshTiming = System.Diagnostics.Stopwatch.StartNew();
       IReadOnlyList<MarketDataRefreshStatus> statuses = await DataServiceInstance.RefreshAtAsync(
         refreshSymbols,
-        BaseInterval,
+        baseInterval,
         targetHistoryCandles,
-        (symbol, count, logger, ct, asOfUtc) => GetFiveMinuteMarketCandlesAsync(exchangeName, symbol, count, logger, ct, asOfUtc),
+        (symbol, count, logger, ct, asOfUtc) => GetNormalizedMarketCandlesAsync(exchangeName, symbol, baseInterval, count, logger, ct, asOfUtc),
         log,
         concurrency,
         cancellationToken,
@@ -271,7 +280,7 @@ namespace Core.MarketAnalyzer.MarketData
       long historicalReceived = statusSnapshot.Where(status => status != null).Sum(status => (long)status.HistoricalBackfillReceivedCandleCount);
       long requestedCandles = statusSnapshot.Where(status => status != null)
         .Sum(status => (long)status.RequestedCandleCount);
-      log.DoLogInfo("RAID TIMING - normalized 5m refresh: " +
+      log.DoLogInfo("RAID TIMING - normalized " + intervalName + " refresh: " +
         refreshTiming.Elapsed.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) +
         "s; markets=" + refreshSymbols.Length +
         ", full-history requests=" + fullHistoryRequests +
@@ -287,7 +296,7 @@ namespace Core.MarketAnalyzer.MarketData
       if (refreshed == 0 && failed == 0)
       {
         log.DoLogInfo(
-          "BinanceFutures analytics - normalized 5m data current; no kline requests required for " + skipped +
+          "BinanceFutures analytics - normalized " + intervalName + " data current; no kline requests required for " + skipped +
           " markets" + (refreshSymbols.Length > exchangeSymbols.Length ? " (including fiat conversion)" : "") +
           ". StoreDataMaxHours=" + storeDataMaxHours + ", per-series capacity=" + targetHistoryCandles +
           ", store series=" + DataServiceInstance.Store.SeriesCount + ".");
@@ -295,7 +304,7 @@ namespace Core.MarketAnalyzer.MarketData
       else
       {
         log.DoLogInfo(
-          "BinanceFutures analytics - normalized 5m data refreshed for " + refreshed + "/" + refreshSymbols.Length +
+          "BinanceFutures analytics - normalized " + intervalName + " data refreshed for " + refreshed + "/" + refreshSymbols.Length +
           " markets (" + receivedCandles + " candles received, " + skipped + " current/skipped, " + failed +
           " failed). StoreDataMaxHours=" + storeDataMaxHours + ", per-series capacity=" + targetHistoryCandles +
           ", store series=" + DataServiceInstance.Store.SeriesCount + ".");
@@ -485,7 +494,9 @@ namespace Core.MarketAnalyzer.MarketData
       int budget = int.MaxValue; // Unbounded by raid count; scheduler owns admission.
       var acquisition = scheduler ?? new BinanceFundingAcquisitionScheduler(
         pin.Value.AddSeconds(configuration.GeneralSettings?.Application?.MaxAnalysisAgeSeconds ?? 300));
-      var enabled = trends.Where(t => t.TrendMinutes >= 5 && t.TrendMinutes % 5 == 0).ToArray();
+      TimeSpan baseInterval = MarketTrendTimeframe.SourceInterval(
+        configuration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
+      var enabled = trends.Where(t => MarketTrendTimeframe.Incompatibility(t, baseInterval) == null).ToArray();
       int horizon = FuturesFundingDataService.RequiredHorizonMinutes(enabled);
       // A Delta funding comparison needs the preceding entire settlement window.
       foreach (MarketTrend trend in enabled)
@@ -503,7 +514,7 @@ namespace Core.MarketAnalyzer.MarketData
       {
         var population = MarketTrendPopulationSelector.Select(trend,
           recentMarkets ?? new Dictionary<string, Market>(),
-          universe, universe.MainMarket, DataServiceInstance.Store, BaseInterval, pin.Value);
+          universe, universe.MainMarket, DataServiceInstance.Store, baseInterval, pin.Value);
         IReadOnlyCollection<string> selected = MarketTrendMetricSelection.Select(
           trend, configuration.AnalyzerSettings);
         if (FuturesFundingFeatureEngine.HasMetrics(selected) || selected.Any(metric => ContextualMarketMetrics.IsFunding(metric) && !ContextualMarketMetrics.IsGlobalFunding(metric)))
@@ -573,6 +584,8 @@ namespace Core.MarketAnalyzer.MarketData
         analysisAsOfUtc.ToString("O", CultureInfo.InvariantCulture) +
         (refreshAsOfUtc.HasValue ? " (pinned to kline refresh start)." : " (no refresh timestamp available)."));
 
+      TimeSpan baseInterval = MarketTrendTimeframe.SourceInterval(
+        systemConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
       IEnumerable<MarketTrend> configuredTrends = systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.MarketTrends
         ?? Enumerable.Empty<MarketTrend>();
 
@@ -582,6 +595,13 @@ namespace Core.MarketAnalyzer.MarketData
           || !marketTrend.Platform.Equals("Exchange", StringComparison.OrdinalIgnoreCase)
           || String.IsNullOrWhiteSpace(marketTrend.Name))
         {
+          continue;
+        }
+
+        string incompatible = MarketTrendTimeframe.Incompatibility(marketTrend, baseInterval);
+        if (incompatible != null)
+        {
+          log.DoLogWarn(incompatible + " Continuing with valid MarketTrends.");
           continue;
         }
 
@@ -607,7 +627,7 @@ namespace Core.MarketAnalyzer.MarketData
         // exchange snapshot metadata retained for sorting and filtering.
         MarketTrendSelectedPopulation population = MarketTrendPopulationSelector.Select(
           marketTrend, recentMarkets ?? new Dictionary<string, Market>(),
-          universe, universe.MainMarket, DataServiceInstance.Store, BaseInterval, analysisAsOfUtc);
+          universe, universe.MainMarket, DataServiceInstance.Store, baseInterval, analysisAsOfUtc);
         string[] globalSymbols = population.GlobalSymbols.ToArray();
         string[] assetSymbols = population.AssetSymbols.ToArray();
 
@@ -618,7 +638,7 @@ namespace Core.MarketAnalyzer.MarketData
           globalSymbols,
           assetSymbols,
           DataServiceInstance.Store,
-          BaseInterval,
+          baseInterval,
           analysisAsOfUtc,
           enabledMetrics,
           "BTC" + universe.MainMarket,
@@ -630,7 +650,7 @@ namespace Core.MarketAnalyzer.MarketData
         {
           deltas[marketTrend.Name] = MarketTrendDeltaEngine.Calculate(
             marketTrend, deltaMetrics, analysis, DataServiceInstance.Store,
-            BaseInterval, "BTC" + universe.MainMarket,
+            baseInterval, "BTC" + universe.MainMarket,
             systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.StoreDataMaxHours,
             systemConfiguration.GeneralSettings?.Application?.Exchange ?? "BinanceFutures",
             FundingDataServiceInstance);
@@ -777,9 +797,9 @@ namespace Core.MarketAnalyzer.MarketData
       return true;
     }
 
-    private static int GetTargetHistoryCandles(int storeDataMaxHours)
+    private static int GetTargetHistoryCandles(int storeDataMaxHours, TimeSpan baseInterval)
     {
-      double intervals = TimeSpan.FromHours(storeDataMaxHours).TotalMilliseconds / BaseInterval.TotalMilliseconds;
+      double intervals = TimeSpan.FromHours(storeDataMaxHours).TotalMilliseconds / baseInterval.TotalMilliseconds;
       // One boundary candle is required to measure a return across the full configured
       // duration, and one additional slot permits Binance's currently forming candle.
       return checked((int)Math.Ceiling(intervals) + 2);

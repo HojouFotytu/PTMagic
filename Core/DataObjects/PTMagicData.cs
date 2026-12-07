@@ -139,6 +139,8 @@ namespace Core.Main.DataObjects.PTMagicData
     public string DescriptiveName { get; set; } = "";
     public int StoreDataMaxHours { get; set; }
     public int IntervalMinutes { get; set; } = 5;
+    // Normalized OHLCV source resolution, independent of raid frequency.
+    public int CandleIntervalMinutes { get; set; } = 5;
     public bool ExcludeMainCurrency { get; set; } = true;
     public bool UseProfitTrailerEnabledPairs { get; set; } = false;
     public bool UseProfitTrailerAllowedUnderlyingTypes { get; set; } = false;

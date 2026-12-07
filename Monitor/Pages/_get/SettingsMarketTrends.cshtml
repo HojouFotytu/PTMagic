@@ -45,7 +45,7 @@
         </div>
 
         <div class="form-group row">
-          <label class="col-md-4 col-form-label">Trend Minutes <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Positive multiple of 5 minutes required for normalized Exchange trends (1440 = 24h, 720 = 12h, 60 = 1h)."></i></label>
+          <label class="col-md-4 col-form-label">Trend Minutes <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Positive multiple of the selected Candle Interval (3 or 5 minutes) required. Incompatible trends are unavailable, not rounded."></i></label>
           <div class="col-md-8">
             <input type="text" class="form-control" name="MarketAnalyzer_MarketTrend_@(Model.MarketTrendName)|TrendMinutes" value="@Model.MarketTrend.TrendMinutes.ToString()">
           </div>

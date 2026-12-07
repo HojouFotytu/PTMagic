@@ -23,7 +23,17 @@ internal static class Program
       Invalid("blank trend reference", settings => settings.SingleMarketSettings[0].OffTriggers[0].MarketTrendName = " ", "missing MarketTrend");
       Invalid("duplicate trend identity", settings => settings.MarketAnalyzer.MarketTrends.Add(new MarketTrend { Name = "sharedtrend", TrendMinutes = 5 }), "Duplicate MarketTrend");
       Invalid("blank trend identity", settings => settings.MarketAnalyzer.MarketTrends[0].Name = " ", "nonempty Name");
-      Invalid("unsupported Exchange timeframe", settings => settings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 7, "positive multiple of 5");
+      Warning("unsupported Exchange timeframe is nonfatal", settings => settings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 7, "positive multiple of 5");
+      Invalid("unsupported source interval", settings => settings.MarketAnalyzer.CandleIntervalMinutes = 2, "must be 3 or 5");
+      Valid("3m source with 21m trend", settings => { settings.MarketAnalyzer.CandleIntervalMinutes = 3; settings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 21; });
+      Warning("3m source with incompatible 20m trend", settings => { settings.MarketAnalyzer.CandleIntervalMinutes = 3; settings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 20; }, "18m or 21m");
+      var incompatibleSettings = Baseline();
+      incompatibleSettings.MarketAnalyzer.CandleIntervalMinutes = 3;
+      incompatibleSettings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 20;
+      var timeframeIssue = MarketTrendTimeframe.GetIssues(incompatibleSettings).Single();
+      if (timeframeIssue.GlobalSettings.Count == 0 || timeframeIssue.SingleMarketSettings.Count == 0)
+        throw new InvalidOperationException("Affected GlobalSettings and SMS must be identified.");
+      Pass("incompatible trend dependency diagnostics");
       Invalid("missing default fallback", settings => settings.GlobalSettings.RemoveAll(setting => setting.SettingName == "Default"), "default fallback");
       Invalid("duplicate global setting identity", settings => settings.GlobalSettings.Add(new GlobalSetting { SettingName = "riskoff" }), "Duplicate GlobalSetting");
       Invalid("duplicate SMS identity", settings => settings.SingleMarketSettings.Add(new SingleMarketSetting { SettingName = "protection" }), "Duplicate SingleMarketSetting");
