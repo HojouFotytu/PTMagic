@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "PTMagic",
+			"path": "."
+		},
+		{
+			"name": "ChatGPT-PT-PTM-Strategy",
+			"path": "../ChatGPT-PT-PTM-Strategy"
+		}
+	],
+	"settings": {}
+}
