@@ -274,7 +274,16 @@ internal static class Program
       {
         foreach (string key in form.Keys.Where(key => key.StartsWith("MarketAnalyzer_GlobalSetting_Default|", StringComparison.Ordinal)).ToArray()) form.Remove(key);
       }));
-      Check("unsupported timeframe is rejected", () => Reject(form => Set(form, "MarketAnalyzer_MarketTrend_SharedTrend|TrendMinutes", "7")));
+      Check("unsupported candle interval is rejected", () => Reject(form => Set(form, "MarketAnalyzer_CandleIntervalMinutes", "2")));
+      Check("incompatible timeframe is retained with warning", () =>
+      {
+        var source = Baseline(); var form = Form(source);
+        Set(form, "MarketAnalyzer_CandleIntervalMinutes", "3");
+        Set(form, "MarketAnalyzer_MarketTrend_SharedTrend|TrendMinutes", "20");
+        var saved = AnalyzerSettingsForm.Apply(source, form);
+        Require(saved.MarketAnalyzer.CandleIntervalMinutes == 3 && saved.MarketAnalyzer.MarketTrends[0].TrendMinutes == 20);
+        Require(Core.MarketAnalyzer.MarketData.MarketTrendTimeframe.GetIssues(saved).Count == 1);
+      });
       Check("atomic store saves and rejects the second same-revision post", () =>
       {
         WithFile((directory, source) =>
@@ -377,7 +386,7 @@ internal static class Program
     Set(form, "AnalyzerSettingsFormVersion", AnalyzerSettingsForm.Version);
     Set(form, "AnalyzerSettingsRevision", AnalyzerSettingsForm.Revision(source));
     Set(form, "AnalyzerSettingsReady", "true");
-    Fields(form, source.MarketAnalyzer, "MarketAnalyzer_", "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "ExcludeMainCurrency", "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes");
+    Fields(form, source.MarketAnalyzer, "MarketAnalyzer_", "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency", "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes");
     Set(form, "MarketAnalyzer_IncludedUnderlyingTypes", String.Join(", ", source.MarketAnalyzer.IncludedUnderlyingTypes));
     foreach (var trend in source.MarketAnalyzer.MarketTrends)
       Fields(form, trend, "MarketAnalyzer_MarketTrend_" + Identity(trend.Name) + "|", "Name", "Platform", "TrendMinutes", "MaxMarkets", "TrendCurrency", "Metrics", "IgnoredMarkets", "AllowedMarkets", "TrendThreshold", "DisplayGraph", "DisplayOnMarketAnalyzerList", "ExcludeMainCurrency", "ATRPeriod", "VolumeExpansionLookback", "CorrelationLookback", "ATRPBreadthThreshold", "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "TopNVolumeCount");

@@ -262,6 +262,18 @@ internal static class Program
     _passed++;
   }
 
+  private static async Task TestThreeMinuteFundingWindow()
+  {
+    var service = new FuturesFundingDataService();
+    var trend = new MarketTrend { Name = "3mFunding", TrendMinutes = 21, Metrics = "FundingSum" };
+    Assert(FuturesFundingDataService.RequiredHorizonMinutes(new[] { trend }) == 21,
+      "Funding acquisition must accept an exact 21m horizon");
+    var report = await service.RefreshAsync(new[] { "BTCUSDT" }, 21, Pin, 2, Read, Log);
+    Assert(report.CompleteSymbols == 1 && service.TrySnapshot("BTCUSDT", 21, Pin, out var rows) && rows.Count == 0,
+      "Verified empty 21m funding window must remain distinguishable from missing coverage");
+    _passed++;
+  }
+
   private static async Task TestCompleteWindowAndUnits()
   {
     var service = new FuturesFundingDataService();
@@ -841,6 +853,7 @@ internal static class Program
       TestRegistryAndDerivedHorizon();
       await TestMarketWideFundingAggregates();
       await TestCompleteWindowAndUnits();
+      await TestThreeMinuteFundingWindow();
       await TestSpecialExcluded();
       await TestUnknownTypeFailsClosed();
       await TestZeroAndMissing();

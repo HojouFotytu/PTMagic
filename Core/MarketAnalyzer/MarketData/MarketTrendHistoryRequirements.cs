@@ -170,7 +170,7 @@ namespace Core.MarketAnalyzer.MarketData
           minimumSourceCount = trendSourceCount;
           basis = (TakerFlowFeatureEngine.IsGlobalMetric(metric)
             ? "Global metric across the frozen MaxMarkets cohort, requiring 90% verified per-asset taker coverage. "
-            : "") + "One exact complete UTC MarketTrend period of source-verified taker-buy and total quote volume, with no missing 5m candles.";
+            : "") + "One exact complete UTC MarketTrend period of source-verified taker-buy and total quote volume, with no missing source candles.";
         }
         else if (FlowPriceConfirmationEngine.IsAssetMetric(metric) ||
           FlowPriceConfirmationEngine.IsGlobalMetric(metric))

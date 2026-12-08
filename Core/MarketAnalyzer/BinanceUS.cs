@@ -35,6 +35,14 @@ namespace Core.MarketAnalyzer
       return BinanceAnalyzerCommon.GetFirstSeenDateAsync(ExchangeName, ApiBase, marketName, log, cancellationToken);
     }
 
+    internal static Task<List<MarketCandle>> GetNormalizedMarketCandlesAsync(
+      string marketName, TimeSpan interval, int candlesNeeded, LogHelper log,
+      CancellationToken cancellationToken, DateTimeOffset? asOfUtc)
+    {
+      return BinanceKlineClient.GetNormalizedCandlesAsync(ExchangeName, ApiBase, marketName, interval,
+        candlesNeeded, log, cancellationToken, asOfUtc);
+    }
+
     public static Task<List<MarketCandle>> GetFiveMinuteMarketCandlesAsync(
       string marketName, int candlesNeeded, LogHelper log, CancellationToken cancellationToken = default)
     {

@@ -58,7 +58,7 @@ namespace Core.MarketAnalyzer.MarketData
     {
       int[] values = (trends ?? Enumerable.Empty<MarketTrend>())
         .Where(trend => trend != null && String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
-          && trend.TrendMinutes >= 5 && trend.TrendMinutes % 5 == 0)
+          && trend.TrendMinutes > 0)
         .Select(trend => {
           var metrics = MarketTrendMetrics.ParseEnabled(trend);
           return ContextualMarketMetrics.NeedsFunding(metrics) ? metrics.Where(ContextualMarketMetrics.IsFunding)
@@ -95,7 +95,7 @@ namespace Core.MarketAnalyzer.MarketData
       if (bulkLoader == null) throw new ArgumentNullException(nameof(bulkLoader));
       if (log == null) throw new ArgumentNullException(nameof(log));
       ValidateBudget(requestBudget);
-      if (horizonMinutes < 5 || horizonMinutes % 5 != 0)
+      if (horizonMinutes <= 0)
         throw new ArgumentOutOfRangeException(nameof(horizonMinutes));
 
       string[] symbols = (eligible ?? Array.Empty<string>())
@@ -256,7 +256,7 @@ namespace Core.MarketAnalyzer.MarketData
     {
       if (loader == null) throw new ArgumentNullException(nameof(loader));
       if (log == null) throw new ArgumentNullException(nameof(log));
-      if (horizonMinutes < 5 || horizonMinutes % 5 != 0) throw new ArgumentOutOfRangeException(nameof(horizonMinutes));
+      if (horizonMinutes <= 0) throw new ArgumentOutOfRangeException(nameof(horizonMinutes));
       ValidateBudget(requestBudget);
       string[] symbols = (eligible ?? Array.Empty<string>()).Where(s => !String.IsNullOrWhiteSpace(s))
         .Select(FuturesFunding.NormalizeSymbol).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -420,7 +420,7 @@ namespace Core.MarketAnalyzer.MarketData
       out IReadOnlyList<FuturesFundingObservation> history)
     {
       history = Array.Empty<FuturesFundingObservation>();
-      if (trendMinutes < 5 || trendMinutes % 5 != 0) return false;
+      if (trendMinutes <= 0) return false;
       long end = asOfUtc.ToUniversalTime().ToUnixTimeMilliseconds();
       long start = end - (long)trendMinutes * 60000L + 1;
       lock (_sync)

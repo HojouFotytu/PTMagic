@@ -1,29 +1,94 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
 
 namespace Core.MarketAnalyzer.MarketData
 {
-  /// <summary>
-  /// Rejects configured horizons that cannot be represented exactly by the
-  /// normalized five-minute candle source. Never silently round horizons.
-  /// </summary>
+  public sealed class MarketTrendTimeframeIssue
+  {
+    public string TrendName { get; init; }
+    public string Message { get; init; }
+    public IReadOnlyList<string> GlobalSettings { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> SingleMarketSettings { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<int> HeldDefenseLevels { get; init; } = Array.Empty<int>();
+  }
+
+  /// <summary>Exact source compatibility; never round or substitute a configured duration.</summary>
   public static class MarketTrendTimeframe
   {
-    public static void Validate(MarketTrend trend, TimeSpan interval)
+    public const int DefaultSourceMinutes = 5;
+    public static bool IsSupportedSource(int minutes) => minutes == 3 || minutes == 5;
+
+    public static TimeSpan SourceInterval(int minutes)
+    {
+      if (!IsSupportedSource(minutes))
+        throw new InvalidOperationException("MarketAnalyzer.CandleIntervalMinutes=" + minutes +
+          " is invalid. Select 3 or 5 in settings.analyzer.json.");
+      return TimeSpan.FromMinutes(minutes);
+    }
+
+    public static string Incompatibility(MarketTrend trend, TimeSpan interval)
     {
       if (trend == null) throw new ArgumentNullException(nameof(trend));
       if (interval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(interval));
-
       double minutes = interval.TotalMinutes;
-      if (trend.TrendMinutes <= 0 || minutes <= 0 ||
-        trend.TrendMinutes % minutes != 0)
+      if (trend.TrendMinutes > 0 && trend.TrendMinutes % minutes == 0) return null;
+      string source = minutes.ToString("0.########", CultureInfo.InvariantCulture);
+      double lower = Math.Floor(trend.TrendMinutes / minutes) * minutes;
+      double upper = Math.Max(minutes, Math.Ceiling(trend.TrendMinutes / minutes) * minutes);
+      string suggestions = lower > 0 && lower < upper
+        ? lower.ToString("0.########", CultureInfo.InvariantCulture) + "m or " +
+          upper.ToString("0.########", CultureInfo.InvariantCulture) + "m"
+        : upper.ToString("0.########", CultureInfo.InvariantCulture) + "m";
+      return "MarketTrend '" + (trend.Name ?? "(unnamed)") + "' (" + trend.TrendMinutes +
+        "m) is INVALID for the selected " + source + "m OHLCV source. TrendMinutes must be a positive multiple of " +
+        source + " (divisible by " + source + "). Suggested compatible durations: " + suggestions +
+        ". Its measurements and dependent trigger conditions are unavailable.";
+    }
+
+    public static void Validate(MarketTrend trend, TimeSpan interval)
+    {
+      string reason = Incompatibility(trend, interval);
+      if (reason != null) throw new InvalidOperationException(reason);
+    }
+
+    public static IReadOnlyList<MarketTrendTimeframeIssue> GetIssues(AnalyzerSettings settings)
+    {
+      var analyzer = settings?.MarketAnalyzer;
+      if (analyzer?.MarketTrends == null || !IsSupportedSource(analyzer.CandleIntervalMinutes))
+        return Array.Empty<MarketTrendTimeframeIssue>();
+      var interval = SourceInterval(analyzer.CandleIntervalMinutes);
+      var issues = new List<MarketTrendTimeframeIssue>();
+      foreach (var trend in analyzer.MarketTrends.Where(t => t != null &&
+        String.Equals(t.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)))
       {
-        throw new InvalidOperationException("MarketTrend '" + (trend.Name ?? "(unnamed)") +
-          "' has TrendMinutes=" + trend.TrendMinutes +
-          ". Normalized MarketTrends require a positive TrendMinutes value divisible by " +
-          minutes.ToString("0.########", System.Globalization.CultureInfo.InvariantCulture) +
-          " (five-minute OHLCV source). Correct settings.analyzer.json before restarting PTMagic.");
+        string message = Incompatibility(trend, interval);
+        if (message == null) continue;
+        bool Refers(string name) => String.Equals(name, trend.Name, StringComparison.OrdinalIgnoreCase);
+        bool MetricTrigger(Trigger trigger) => trigger != null && trigger.AgeDaysLowerThan <= 0 &&
+          trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume && Refers(trigger.MarketTrendName);
+        bool MetricOffTrigger(OffTrigger trigger) => trigger != null && trigger.HoursSinceTriggered <= 0 &&
+          trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume && Refers(trigger.MarketTrendName);
+        issues.Add(new MarketTrendTimeframeIssue
+        {
+          TrendName = trend.Name,
+          Message = message,
+          GlobalSettings = (settings.GlobalSettings ?? new List<GlobalSetting>())
+            .Where(s => s != null && (s.Triggers ?? new List<Trigger>()).Any(t => t != null && Refers(t.MarketTrendName)))
+            .Select(s => s.SettingName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+          SingleMarketSettings = (settings.SingleMarketSettings ?? new List<SingleMarketSetting>())
+            .Where(s => s != null && ((s.Triggers ?? new List<Trigger>()).Any(MetricTrigger) ||
+              (s.OffTriggers ?? new List<OffTrigger>()).Any(MetricOffTrigger)))
+            .Select(s => s.SettingName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+          HeldDefenseLevels = (settings.HeldMarketDefense ?? new List<HeldMarketDefenseRule>())
+            .Where(s => s != null && (s.Triggers ?? new List<Trigger>()).Any(t => t != null && Refers(t.MarketTrendName)))
+            .Select(s => s.Level).Distinct().ToArray()
+        });
       }
+      return issues.AsReadOnly();
     }
   }
 }

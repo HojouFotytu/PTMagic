@@ -25,6 +25,7 @@ internal static class Program
       Directory.CreateDirectory(root);
       TestClosedOnlyRoundTrip(root);
       TestExchangeAndSymbolIsolation(root);
+      await TestSelectedIntervalSwitch(root);
       await TestIncrementalRestart(root);
       await TestFuturesNormalizedRefreshDoesNotPrintDots();
       await TestIncompleteCacheBackfills(root);
@@ -82,7 +83,56 @@ internal static class Program
       "Spot may not use Futures cached observations.");
     Assert(cache.TryRestore("BinanceFutures", "ETHUSDT", Interval, Boundary, other, Log) == 0,
       "A different market may not reuse BTC candles.");
+    Assert(cache.TryRestore("BinanceFutures", "BTCUSDT", TimeSpan.FromMinutes(3), Boundary, other, Log) == 0,
+      "An unselected 3m cache must not be populated from a 5m cache.");
     Assert(other.SeriesCount == 0, "Foreign cache keys must not populate the store.");
+    _passed++;
+  }
+
+  private static async Task TestSelectedIntervalSwitch(string root)
+  {
+    string directory = Path.Combine(root, "interval-switch");
+    var cache = new MarketDataWarmStartCache(directory, TimeSpan.Zero);
+    var service = new MarketDataService(new MarketDataStore(10), cache);
+    var three = TimeSpan.FromMinutes(3);
+    const string symbol = "BTCUSDT";
+    async Task<MarketDataRefreshStatus> Refresh(TimeSpan source, DateTimeOffset pin)
+    {
+      var result = await service.RefreshAtAsync(new[] { symbol }, source, 10,
+        (s, count, logger, ct, anchor) =>
+        {
+          long step = (long)source.TotalMilliseconds;
+          long last = anchor.ToUnixTimeMilliseconds() / step * step;
+          return Task.FromResult(Enumerable.Range(0, count).Select(i =>
+          {
+            var open = DateTimeOffset.FromUnixTimeMilliseconds(last + (i - count + 1L) * step);
+            return new MarketCandle { Symbol = s, Interval = source, OpenTimeUtc = open,
+              CloseTimeUtc = open.Add(source).AddMilliseconds(-1),
+              Open = 100, High = 101, Low = 99, Close = 100, BaseVolume = 10,
+              QuoteVolume = 1000, TradeCount = 10, TakerBuyQuoteVolume = 500,
+              IsClosed = open.Add(source).AddMilliseconds(-1) <= anchor };
+          }).ToList());
+        }, Log, maxConcurrency: 1, refreshAsOfUtc: pin, cacheExchange: "BinanceFutures",
+        supportsHistoricalAnchors: true);
+      return result[0];
+    }
+    Assert((await Refresh(Interval, Boundary)).Succeeded, "5m cold fetch");
+    string fiveFile = Directory.GetFiles(directory, "*.gz", SearchOption.AllDirectories).Single();
+    byte[] fiveBefore = File.ReadAllBytes(fiveFile);
+    service.Store.Clear(); // Same memory isolation as the production source switch.
+    Assert((await Refresh(three, Boundary.AddMinutes(6))).Succeeded, "3m cold fetch");
+    Assert(service.Store.SeriesCount == 1 && service.Store.GetSnapshot(symbol, Interval, Boundary).SampleCount == 0,
+      "Inactive 5m memory series must not be used");
+    Assert(Directory.GetFiles(directory, "*.gz", SearchOption.AllDirectories).Length == 2 &&
+      File.ReadAllBytes(fiveFile).SequenceEqual(fiveBefore), "Inactive 5m disk cache must not change");
+    string threeFile = Directory.GetFiles(directory, "*.gz", SearchOption.AllDirectories).Single(p => p != fiveFile);
+    byte[] threeBefore = File.ReadAllBytes(threeFile);
+    service.Store.Clear();
+    var back = await Refresh(Interval, Boundary.AddMinutes(10));
+    Assert(back.Succeeded && !back.FullHistoryRequest && back.RequestedCandleCount < 10,
+      "Switch back should restore 5m cache and repair only the missing window");
+    Assert(File.ReadAllBytes(threeFile).SequenceEqual(threeBefore), "Inactive 3m disk cache must not change");
+    Assert(service.Store.SeriesCount == 1, "Only selected interval remains in memory");
     _passed++;
   }
 

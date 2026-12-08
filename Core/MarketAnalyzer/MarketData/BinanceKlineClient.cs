@@ -17,15 +17,16 @@ namespace Core.MarketAnalyzer.MarketData
   internal static class BinanceKlineClient
   {
     private const int MaxKlinesPerRequest = 500;
-    // Binance Futures 5m: 500/1000 candles have the same five-unit IP weight.
+    // Binance Futures normalized klines: 500/1000 candles have the same five-unit IP weight.
     // Larger pages reduce round trips without bypassing the shared limiter.
-    private const int MaxFuturesFiveMinuteKlinesPerRequest = 1000;
+    private const int MaxFuturesNormalizedKlinesPerRequest = 1000;
 
     internal static int PlanKlineRequestLimit(string exchangeName, string intervalName, int remaining)
     {
       int cap = String.Equals(exchangeName, "BinanceFutures", StringComparison.OrdinalIgnoreCase)
-        && String.Equals(intervalName, "5m", StringComparison.OrdinalIgnoreCase)
-        ? MaxFuturesFiveMinuteKlinesPerRequest : MaxKlinesPerRequest;
+        && (String.Equals(intervalName, "5m", StringComparison.OrdinalIgnoreCase) ||
+          String.Equals(intervalName, "3m", StringComparison.OrdinalIgnoreCase))
+        ? MaxFuturesNormalizedKlinesPerRequest : MaxKlinesPerRequest;
       return Math.Min(cap, Math.Max(0, remaining));
     }
     private static readonly TimeSpan OneMinuteInterval = TimeSpan.FromMinutes(1);
@@ -44,6 +45,16 @@ namespace Core.MarketAnalyzer.MarketData
     internal static Task<List<MarketCandle>> GetFiveMinuteCandlesAsync(string exchangeName, string apiBase, string symbol, int candlesNeeded, LogHelper log, CancellationToken cancellationToken, DateTimeOffset? asOfUtc)
     {
       return GetCandlesAsync(exchangeName, apiBase, symbol, "5m", FiveMinuteInterval, candlesNeeded, log, cancellationToken, asOfUtc);
+    }
+
+    internal static Task<List<MarketCandle>> GetNormalizedCandlesAsync(string exchangeName, string apiBase,
+      string symbol, TimeSpan interval, int candlesNeeded, LogHelper log,
+      CancellationToken cancellationToken, DateTimeOffset? asOfUtc)
+    {
+      if (interval != TimeSpan.FromMinutes(3) && interval != TimeSpan.FromMinutes(5))
+        throw new ArgumentOutOfRangeException(nameof(interval), "Normalized OHLCV requires 3m or 5m.");
+      return GetCandlesAsync(exchangeName, apiBase, symbol,
+        interval == TimeSpan.FromMinutes(3) ? "3m" : "5m", interval, candlesNeeded, log, cancellationToken, asOfUtc);
     }
 
     private static async Task<List<MarketCandle>> GetCandlesAsync(string exchangeName, string apiBase, string symbol, string intervalName, TimeSpan interval, int candlesNeeded, LogHelper log, CancellationToken cancellationToken, DateTimeOffset? asOfUtc = null)
@@ -73,10 +84,11 @@ namespace Core.MarketAnalyzer.MarketData
           candlesNeeded - candlesFetched);
         string url = apiBase + "/klines?interval=" + intervalName + "&symbol=" + symbol + "&endTime=" + endTimeMilliseconds.ToString() + "&limit=" + requestLimit.ToString();
 
-        // Binance Futures 5m acquisition has one batch-level progress message in
+        // Binance Futures normalized acquisition has one batch-level progress message in
         // MarketDataService. Retain per-request DEBUG for other exchanges/intervals.
         if (!String.Equals(exchangeName, "BinanceFutures", StringComparison.OrdinalIgnoreCase)
-          || !String.Equals(intervalName, "5m", StringComparison.OrdinalIgnoreCase))
+          || (!String.Equals(intervalName, "5m", StringComparison.OrdinalIgnoreCase) &&
+              !String.Equals(intervalName, "3m", StringComparison.OrdinalIgnoreCase)))
           log.DoLogDebug(exchangeName + " - Getting " + requestLimit.ToString() + " normalized " + intervalName + " candles for '" + symbol + "'...");
         JArray jsonArray = await BaseAnalyzer.GetSimpleJsonArrayFromURLAsync(url, log, cancellationToken).ConfigureAwait(false);
         if (jsonArray == null || jsonArray.Count == 0)

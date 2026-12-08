@@ -75,7 +75,7 @@ namespace Core.MarketAnalyzer.MarketData
 
       // All refresh requests and the consuming MarketTrend evaluation must use
       // one raid-wide as-of time. Fetching hundreds of symbols can cross a
-      // five-minute candle boundary during cold startup.
+      // source candle boundary during cold startup.
       DateTimeOffset refreshStartedUtc = (refreshAsOfUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
       MarketDataRefreshStatus[] statuses = new MarketDataRefreshStatus[distinctSymbols.Length];
       // The cache is only an optional seed. All restored series still pass the

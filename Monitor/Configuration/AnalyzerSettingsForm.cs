@@ -39,7 +39,7 @@ namespace Monitor.Configuration
       AnalyzerSettings updated = Clone(original);
       SetFields(updated.MarketAnalyzer, form, "MarketAnalyzer_", new[]
       {
-        "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "ExcludeMainCurrency",
+        "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency",
         "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes"
       });
       if (form.ContainsKey("MarketAnalyzer_IncludedUnderlyingTypes") &&

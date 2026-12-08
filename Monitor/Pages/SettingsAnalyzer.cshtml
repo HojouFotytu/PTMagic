@@ -144,6 +144,39 @@
         </div>
 
         <div class="form-group row">
+          <label for="MarketAnalyzer_CandleIntervalMinutes" class="col-md-4 col-form-label">Candle Interval</label>
+          <div class="col-md-8">
+            <select id="MarketAnalyzer_CandleIntervalMinutes" class="form-control" name="MarketAnalyzer_CandleIntervalMinutes">
+              @Html.Raw(Monitor.Configuration.AnalyzerSettingsEditor.Options(new[] { "3", "5" }, Model.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes.ToString()))
+            </select>
+            <p class="text-warning mb-1">Select 3 or 5 minutes. Exchange MarketTrend durations must be positive multiples of this interval. Incompatible trends are INVALID and their dependent conditions are unavailable; the Analyzer continues using valid evidence under its existing FAILSAFE policy.</p>
+            <small>Only the selected interval is collected. Inactive caches are retained without updates. Raid frequency is independent. Changing the interval may require historical backfill.</small>
+          </div>
+        </div>
+        @{
+  var candleIssues = Core.MarketAnalyzer.MarketData.MarketTrendTimeframe.GetIssues(Model.PTMagicConfiguration.AnalyzerSettings);
+}
+@if (candleIssues.Count > 0)
+{
+  <div class="alert alert-warning">
+    <strong>Invalid MarketTrends — unavailable for evaluation</strong>
+    @foreach (var issue in candleIssues)
+    {
+      <div class="mt-2">
+        @issue.Message
+        <div>GlobalSettings: @(issue.GlobalSettings.Count == 0 ? "None" : String.Join(", ", issue.GlobalSettings))</div>
+        <div>SMS (including OffTriggers): @(issue.SingleMarketSettings.Count == 0 ? "None" : String.Join(", ", issue.SingleMarketSettings))</div>
+        @if (issue.HeldDefenseLevels.Count > 0)
+        {
+          <div>Held-defense levels: @String.Join(", ", issue.HeldDefenseLevels)</div>
+        }
+      </div>
+    }
+    <div>Dependent conditions are unavailable, not false. Existing trigger expression and FAILSAFE policies remain in effect.</div>
+  </div>
+}
+
+        <div class="form-group row">
           <label class="col-md-4 col-form-label">Exclude Main Currency <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Excludes the main currency (for example BTC) from market trend analysis."></i></label>
           <div class="col-md-8">
             <input type="hidden" name="MarketAnalyzer_ExcludeMainCurrency" value="false" />

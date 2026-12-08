@@ -1,5 +1,9 @@
 # PTMagic 2.10 — Cumulative release changes
 
+## December 8 — Selectable normalized OHLCV resolution
+
+MarketAnalyzer.CandleIntervalMinutes accepts 3 or 5, defaulting to 5 when omitted. Raid frequency and historical retention hours remain independent. Only the selected interval is acquired; interval-keyed disk caches remain separate and inactive caches are not updated. Switching releases old memory series and restores/backfills the selected cache. Exchange MarketTrends with nonpositive or nondivisible durations are unavailable, never rounded. Existing three-valued trigger expressions and FAILSAFE policies govern dependent settings. Invalid source choices remain configuration errors; Monitor shows affected trends/settings and suggested compatible durations. No strategy thresholds or configured trend durations are changed. Native build and runtime verification pending.
+
 ## December 3 — Download layout, per-part completion and PT Data period default
 
 The Logs download form has two rows: history period and unit, followed by maximum ZIP size and the two download buttons. Both use the same selected period and limit. Positive-limit exports show one persistent progress line per prepared ZIP with its actual filename and finalized size in MiB. Append DONE to that same line only on the existing server `sent` receipt; unconfirmed transfers are explicitly labeled NOT CONFIRMED. Keep completed lines and the final batch summary, clear them for a new export, and preserve the existing zero-limit direct-download path. No manual download controls, ZIP packing, range selection, receipt protocol or browser-permission changes. DONE confirms the completed server response, not local disk persistence.

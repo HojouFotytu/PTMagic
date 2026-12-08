@@ -13,6 +13,7 @@
     "MarketAnalyzer": {
       "StoreDataMaxHours": 48, // Number of hours to store market data
       "IntervalMinutes": 2, // Interval in minutes for PTMagic to check market trends and triggers
+      "CandleIntervalMinutes": 5, // 3 or 5; only selected OHLCV interval is collected. Incompatible Exchange trends and dependent conditions are unavailable, not rounded.
       "ExcludeMainCurrency": true, // Excludes the main currency (for example BTC, if you are trading against BTC) from market trend analysis
       "UseProfitTrailerEnabledPairs": false, // false = analyze all exchange markets matching PT's MARKET; true = restrict analysis to PT's enabled_pairs
       "UseProfitTrailerAllowedUnderlyingTypes": false, // false = use IncludedUnderlyingTypes; true = use PT's allowed_underlying_type from the active PAIRS preset
