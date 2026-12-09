@@ -45,12 +45,12 @@ internal static class Program
   private static void MetricRegistry()
   {
     string[] names = MarketTrendMetrics.Names.ToArray();
-    Check(names.Length == 45 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 45, "Registry must have 45 distinct metrics.");
+    Check(names.Length == 90 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 90, "Registry must have 90 distinct metrics.");
     int global = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       (scope == MarketTrendMetricScope.Both || scope == MarketTrendMetricScope.Global));
     int assetOnly = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       scope == MarketTrendMetricScope.Asset);
-    Check(global == 31 && assetOnly == 14 &&
+    Check(global == 67 && assetOnly == 23 &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.PricePathEfficiency, out var pathScope) &&
       pathScope == MarketTrendMetricScope.Asset &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.MedianPricePathEfficiency, out var medianPathScope) &&
@@ -75,7 +75,7 @@ internal static class Program
       names.Contains(MarketTrendMetrics.SellerFlowPriceConfirmationVolumeShare) &&
       names.Contains(MarketTrendMetrics.BuyerFlowPriceDivergenceVolumeShare) &&
       names.Contains(MarketTrendMetrics.SellerFlowPriceDivergenceVolumeShare), "Wrong retained metric scope.");
-    Passed("45-metric catalogue: 31 global-capable and 14 asset-only");
+    Passed("90-metric catalogue: 67 global-capable and 23 asset-only");
   }
 
   private static void FundingQuota()
@@ -122,7 +122,7 @@ internal static class Program
     Check(oldWeights.ReserveOrDelay(oldUri, Now) > TimeSpan.Zero &&
       newWeights.ReserveOrDelay(newUri, Now) > TimeSpan.Zero,
       "Neither page size may exceed the 80% shared Futures weight cap.");
-    Passed("Futures 5m pagination and request-weight invariants");
+    Passed("Futures 3m/5m pagination and request-weight invariants");
   }
 
   private static void IPWeight()

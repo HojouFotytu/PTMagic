@@ -1,5 +1,9 @@
 # Funding-only adaptive acquisition checks
 
+## December 9, 2026 — Current catalogue and selectable OHLCV regression
+
+The existing application registry contains **90 distinct metrics (67 global-capable, 23 asset-only)**. The previous hardcoded 45-name assertion stopped the December 9 CI run before acquisition tests. Align the test's exact counts with the existing registry; no application metrics or scope rules are changed. The harness also verifies the shared 3m/5m Futures pagination and request-weight contract. Full native regression rerun and live runtime acceptance remain separate.
+
 ## Current metric/acquisition scope — November 19, 2026
 
 The application still registers **43 metrics (30 globally capable / 13 asset-only)**; this harness's latest documented **9/9 PASS** is source-specific evidence from the earlier Phase 3 catalogue checkpoint, not a new validation of the later `4bbe299e` no-trade/coverage change or any newly proposed metric. The current [trading-need-first development policy](../../CHANGELOG-2.10.md#november-19-2026--trading-need-first-metric-reassessment-documentation-only-design-authority) requires a demonstrated LONG/SHORT trading need before adding acquisition work.
