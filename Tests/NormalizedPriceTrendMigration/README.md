@@ -1,5 +1,9 @@
 # Normalized PriceTrend compatibility regression
 
+## December 9 — Selectable source verification
+
+19/19 cases PASS in [GitHub Actions run #40](https://github.com/HojouFotytu/PTMagic/actions/runs/48231275493) at `f5eff7daafd70b1006d6d2d6de52e8164c821793`, including exact 21-minute global and asset PriceTrend calculations from 3m candles, incompatible-duration diagnostics, and the default 5m source. Exact representability is still mandatory inside the calculation engine; the runtime skips incompatible configured trends rather than invoking that engine.
+
 Run locally from repository root:
 
 ```powershell

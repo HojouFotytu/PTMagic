@@ -1,5 +1,9 @@
 # Trigger configuration validation acceptance
 
+## December 9 — Selectable interval validation acceptance
+
+68/68 checks PASS in [GitHub Actions run #40](https://github.com/HojouFotytu/PTMagic/actions/runs/48231275493) at `f5eff7daafd70b1006d6d2d6de52e8164c821793`. Only 3m/5m source intervals are supported. Nonpositive or nondivisible Exchange trend durations are nonfatal diagnostics; affected settings are identified and existing unavailable-trigger semantics remain intact.
+
 Status: **40 checks passed in the user's .NET 10.0.403 run at source `86c2ea3ff430b62e654f929a222935ec53ea8fa6`.** This includes the corrected finite-volume fixture and both sentinel boundary cases. Native build and harness execution remain user-owned under D-021; this result applies to the recorded source and does not establish full-suite or configured runtime acceptance.
 
 The user's run at source `78967a7703ab9f57fece40d488fc538b1caf393b` passed the first 23 checks, then exposed a fixture error in "timed and volume off-triggers need no trend". `Constants.Max24hVolume` is `double.MaxValue`; subtracting 1 rounds back to the same unbounded sentinel, so the row correctly required a trend reference. The fixture now uses a finite cap of 1,000. Two additional checks cover the adjacent representable value (`Math.BitDecrement`) as a volume cap and the exact sentinel as a negative control that still requires a trend. Production validation is unchanged.

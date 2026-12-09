@@ -1,5 +1,9 @@
 # Monitor settings form acceptance
 
+## December 9 — Candle interval settings acceptance
+
+37/37 checks PASS in [GitHub Actions run #40](https://github.com/HojouFotytu/PTMagic/actions/runs/48231275493) at `f5eff7daafd70b1006d6d2d6de52e8164c821793`. Invalid source choices are rejected; incompatible Exchange trend durations are saved unchanged with warnings, and their dependent trigger conditions remain unavailable. Live browser verification remains separate.
+
 ## December 3 — PT Data default period (source regression)
 
 The production PTDataModel initializes HistoryCount to 7 and HistoryUnit to days. A focused acceptance case checks both and the resulting 7d export range. All available remains a selectable alternative. Native harness execution pending.

@@ -1,5 +1,9 @@
 # Normalized OHLCV warm-start cache regression harness
 
+## December 9 — Selectable source cache acceptance
+
+15/15 offline groups PASS in [GitHub Actions run #40](https://github.com/HojouFotytu/PTMagic/actions/runs/48231275493) at `f5eff7daafd70b1006d6d2d6de52e8164c821793`. The added switch test verifies separate interval-keyed files, no population of an unselected cache, byte-for-byte preservation of inactive files, clearing the inactive in-memory series, and incremental restoration on switching back. No live provider calls.
+
 ## November 23 — Remove remaining normalized 5m market-refresh periods (execution pending)
 
 The previously removed first-seen/SMS dots did not cover `MarketDataService.RefreshAtAsync`, which still used independent `Console.Write('.')` calls for attempted Binance Futures 5m refresh requests. Remove this final progress prefix and all per-market period output, while preserving the existing normalized-refresh INFO status from the analytics runtime. Normal, no-refresh, failures, and cancellations retain their original request/status logic. A new production-path regression calls `RefreshAtAsync` with `cacheExchange="BinanceFutures"`, captures the console, asserts zero output and confirms both requested symbols refresh successfully. **New .NET build/tests pending.**

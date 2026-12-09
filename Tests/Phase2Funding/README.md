@@ -1,5 +1,9 @@
 # Phase 2 — USD-M historical settled funding metrics
 
+## December 9 — Selectable OHLCV funding regression
+
+30/30 offline case groups PASS in [GitHub Actions run #40](https://github.com/HojouFotytu/PTMagic/actions/runs/48231275493) at `f5eff7daafd70b1006d6d2d6de52e8164c821793`, including a verified empty exact 21-minute funding window. Native settled funding history is not forced into 3m/5m OHLCV bins; configured MarketTrends still follow the selected OHLCV source compatibility rule.
+
 Binance `GET /fapi/v1/fundingRate` returns settled native decimal funding rates, settlement times, `rateType` (Regular/Special), and optional mark price. The history endpoint is separate from `premiumIndex.lastFundingRate`, which is not historical settlement data. Binance's ascending historical pagination uses inclusive `startTime`/`endTime` and up to 1000 records per page.
 
 **Explicit asset metrics:** `FundingRate` = latest Regular funding settlement * 100 in percentage points, within the user's MarketTrend.TrendMinutes. `FundingSum` = sum of Regular funding settlements * 100 in percentage points across that window. They do not assume eight-hour intervals, extrapolate, annualize, or combine Special events with Regular events. Missing latest Regular funding makes FundingRate unavailable; a fully verified empty period yields a valid zero for FundingSum.
