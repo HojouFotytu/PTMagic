@@ -2949,90 +2949,41 @@ namespace Core.Main
       ResetProvisionalSms();
     }
 
-    // Independent of the raid mutex: a stalled data refresh cannot keep an old
-    // permissive Global in force past its freshness deadline. Never mutate the
-    // in-progress raid's compiled property arrays or deliver concurrently.
+    // The watchdog reports missing analysis, but does not infer a replacement
+    // trading policy from absence of new data. In particular DEFAULT may be
+    // more permissive than the last valid Global. Only a completed raid may
+    // compile and deliver Global/SMS settings to ProfitTrailer.
     private void WatchdogTick(bool force = false)
     {
       try
       {
         Application app = this.PTMagicConfiguration?.GeneralSettings?.Application;
-        if (app == null || !app.IsEnabled || app.TestMode || _startupGuardPending) return;
+        if (app == null || !app.IsEnabled) return;
         lock (_deliveryGate)
         {
-          var now = DateTimeOffset.UtcNow;
-          if (!force && (now - _lastFreshAnalysisUtc).TotalSeconds <= app.MaxAnalysisAgeSeconds) return;
-          if ((now - _lastWatchdogAttemptUtc).TotalSeconds < 30) return;
+          DateTimeOffset now = DateTimeOffset.UtcNow;
+          double ageSeconds = (now - _lastFreshAnalysisUtc).TotalSeconds;
+          double scheduledSeconds = Math.Max(0,
+            this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.IntervalMinutes) * 60.0;
+          // An ordinary scheduled analysis needs time to finish before it can
+          // be considered missing. A warning never changes delivered settings.
+          double warningAgeSeconds = Math.Max(app.MaxAnalysisAgeSeconds, scheduledSeconds + 30);
+          if (!force && ageSeconds <= warningAgeSeconds) return;
+          if ((now - _lastWatchdogAttemptUtc).TotalSeconds < 60) return;
           _lastWatchdogAttemptUtc = now;
-
-          AnalyzerSettings settings = this.PTMagicConfiguration.AnalyzerSettings;
-          GlobalSetting target = FindFailSafe();
-          if (target == null)
-          {
-            string bestName = _lastBestAvailableGlobalName;
-            if (String.IsNullOrWhiteSpace(bestName))
-              bestName = _configurationDelivery.Confirmed.AppliedSettingName;
-            if (String.IsNullOrWhiteSpace(bestName))
-              bestName = this.ActiveSettingName;
-            target = settings.GlobalSettings.Find(setting =>
-              !IncompleteGlobalPolicy.IsFailSafe(setting.SettingName) &&
-              String.Equals(setting.SettingName, bestName, StringComparison.OrdinalIgnoreCase));
-            target ??= settings.GlobalSettings.Find(setting =>
-              String.Equals(setting.SettingName, this.DefaultSettingName, StringComparison.OrdinalIgnoreCase));
-          }
-          if (target == null) return;
-          var detached = new PTMagic(this.Log)
-          {
-            PTMagicConfiguration = this.PTMagicConfiguration,
-            DefaultSettingName = this.DefaultSettingName,
-            LastRuntimeSummary = new Summary { MainMarket = this.LastRuntimeSummary?.MainMarket ?? "" },
-            ActiveSetting = target, ActiveSettingName = target.SettingName
-          };
-          SettingsHandler.CompileProperties(detached, target, DateTime.Now);
-          if (IncompleteGlobalPolicy.IsFailSafe(target.SettingName))
-            EnforceFailSafeSellOnly(detached.PairsLines);
-          string watchdogReason = force ? "Raid failed; watchdog recovery used retained evidence."
-            : "No completed fresh market analysis within Application.MaxAnalysisAgeSeconds=" +
-              app.MaxAnalysisAgeSeconds + ".";
-          var payload = new ConfigurationPayload(target.SettingName, detached.PairsLines,
-            detached.DCALines, detached.IndicatorsLines, DestinationFingerprint(), incompleteData: true,
-            incompleteDataReason: watchdogReason, smsSuppressed: true);
-          if (_watchdogActive && _configurationDelivery.Confirmed.IncompleteData &&
-              _configurationDelivery.Confirmed.AppliedPayloadHash == payload.PayloadHash &&
-              _configurationDelivery.Confirmed.DestinationHash == payload.DestinationHash &&
-              !_configurationDelivery.Pending) return;
-          var result = _configurationDelivery.Deliver(payload,
-            candidate => _configurationSender != null ? _configurationSender(candidate) :
-              SettingsAPI.SendPropertyLinesToAPI(candidate.Pairs.ToList(), candidate.Dca.ToList(),
-                candidate.Indicators.ToList(), this.PTMagicConfiguration, this.Log,
-                canSend: () => true), false);
-          _raidDelivery = result;
-          _desiredGlobalSettingName = target.SettingName;
-          _desiredSms = Array.Empty<string>();
-          _desiredPayloadHash = payload.PayloadHash;
-          if (result.Succeeded)
-          {
-            this.ActiveSetting = target;
-            this.ActiveSettingName = target.SettingName;
-            _lastEffectivePayload = payload;
-            this.LastSettingsChange = DateTime.UtcNow;
-            _watchdogActive = true;
-            Interlocked.Increment(ref _watchdogGeneration);
-            SaveDeliveryCheckpoint();
-            this.Log.DoLogWarn("Watchdog applied '" + target.SettingName + "' (Incomplete Data): " + watchdogReason);
-          }
-          else this.Log.DoLogWarn("Watchdog configuration delivery failed; retry remains pending.");
-          if (this.LastRuntimeSummary != null)
-          {
-            UpdateDeliverySummary();
-            PersistFailedRaidSummary();
-          }
+          string reason = force ? "An analysis raid failed." :
+            "No fresh completed analysis for " +
+            ageSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture) +
+            " seconds (warning threshold " +
+            warningAgeSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " seconds).";
+          this.Log.DoLogWarn("Analysis watchdog warning: " + reason +
+            " Retaining last delivered PT configuration; no fallback Global applied.");
         }
       }
       catch (Exception exception)
       {
-        this.Log?.DoLogWarn("Watchdog could not apply an incomplete-data configuration: "
-          + exception.GetType().Name + ".");
+        this.Log?.DoLogWarn("Analysis watchdog monitoring failed: " +
+          exception.GetType().Name + ".");
       }
     }
 
