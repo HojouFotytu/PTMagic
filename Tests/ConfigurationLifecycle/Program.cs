@@ -891,7 +891,7 @@ internal static class Program
           && fixture.Bot.TriggeredSingleMarketSettings.Count == 0
           && fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData);
       });
-      Check("watchdog publishes FAILSAFE before delayed raid completion and recovery clears warning", () =>
+      Check("stale watchdog does not publish FAILSAFE or override last valid delivery", () =>
       {
         using var fixture = new Fixture();
         fixture.Configuration.AnalyzerSettings.GlobalSettings.Insert(0, new GlobalSetting
@@ -899,35 +899,29 @@ internal static class Program
           SettingName = "FAILSAFE",
           PairsProperties = new Dictionary<string, object> { ["DEFAULT_sell_only_mode_enabled"] = true }
         });
-        Set(fixture.Bot, "_lastFreshAnalysisUtc", DateTimeOffset.UtcNow.AddHours(-1));
-        Call(fixture.Bot, "WatchdogTick", false);
-        Require(fixture.Sent.Count == 1 && fixture.Sent[0].SettingName == "FAILSAFE"
-          && fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData);
-        fixture.BeforeRaid();
-        fixture.Bot.ActiveSetting = fixture.Configuration.AnalyzerSettings.GlobalSettings
-          .Single(setting => setting.SettingName == "Default");
-        fixture.Bot.ActiveSettingName = "Default";
+        fixture.SelectRisk();
         fixture.CompileClean();
         Call(fixture.Bot, "SaveProfitTrailerProperties");
-        Require(fixture.Sent.Last().SettingName == "Default"
-          && !fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData
-          && !fixture.Bot.LastRuntimeSummary.ConfirmedIncompleteData);
+        int previousSends = fixture.Sent.Count;
+        string previousHash = fixture.Bot.ConfigurationDelivery.Confirmed.AppliedPayloadHash;
+        Set(fixture.Bot, "_lastFreshAnalysisUtc", DateTimeOffset.UtcNow.AddHours(-1));
+        Call(fixture.Bot, "WatchdogTick", false);
+        Require(fixture.Sent.Count == previousSends
+          && fixture.Bot.ActiveSettingName == "Risk"
+          && fixture.Bot.ConfigurationDelivery.Confirmed.AppliedSettingName == "Risk"
+          && fixture.Bot.ConfigurationDelivery.Confirmed.AppliedPayloadHash == previousHash
+          && !fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData);
       });
-      Check("fresh in-flight raid recovers from prior watchdog generation", () =>
+      Check("watchdog warning does not interfere with fresh raid or SMS", () =>
       {
         using var fixture = new Fixture();
-        fixture.Configuration.AnalyzerSettings.GlobalSettings.Insert(0, new GlobalSetting
-        {
-          SettingName = "FAILSAFE",
-          PairsProperties = new Dictionary<string, object> { ["DEFAULT_sell_only_mode_enabled"] = true }
-        });
         fixture.BeforeRaid();
         Set(fixture.Bot, "_lastFreshAnalysisUtc", DateTimeOffset.UtcNow.AddHours(-1));
         Call(fixture.Bot, "WatchdogTick", false);
-        Require(fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData);
-        Require(Get<long>(fixture.Bot, "_raidWatchdogGeneration") != Get<long>(fixture.Bot, "_watchdogGeneration"));
+        Require(fixture.Sent.Count == 0
+          && Get<long>(fixture.Bot, "_raidWatchdogGeneration") == Get<long>(fixture.Bot, "_watchdogGeneration"));
         SetStatic(typeof(BinanceFuturesAnalyticsRuntime), "_currentRaidAsOfUtc", DateTimeOffset.UtcNow);
-        object[] args = { fixture.Configuration.AnalyzerSettings.GlobalSettings.Single(s => s.SettingName == "Default"), new List<string>() };
+        object[] args = { fixture.Configuration.AnalyzerSettings.GlobalSettings.Single(setting => setting.SettingName == "Default"), new List<string>() };
         Call(fixture.Bot, "ActivateSetting", args);
         fixture.Bot.MarketList = new List<string> { "BTCUSDT" };
         fixture.RecentVolume(100);
@@ -950,16 +944,19 @@ internal static class Program
           fixture.Bot.ConfigurationDelivery.Confirmed.SmsSuppressed == false &&
           fixture.Bot.LastRuntimeSummary.ConfirmedIncompleteDataReason.Contains("No ordinary Global expression"));
       });
-      Check("watchdog without FAILSAFE records incomplete best-known Global without inventing a new setting", () =>
+      Check("watchdog without FAILSAFE retains confirmed configuration and does not send", () =>
       {
         using var fixture = new Fixture();
         Call(fixture.Bot, "SaveProfitTrailerProperties");
         fixture.BeforeRaid();
+        int previousSends = fixture.Sent.Count;
+        string previousHash = fixture.Bot.ConfigurationDelivery.Confirmed.AppliedPayloadHash;
         Set(fixture.Bot, "_lastFreshAnalysisUtc", DateTimeOffset.UtcNow.AddHours(-1));
         Call(fixture.Bot, "WatchdogTick", false);
-        Require(fixture.Bot.ConfigurationDelivery.Confirmed.AppliedSettingName == "Default"
-          && fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData
-          && fixture.Bot.LastRuntimeSummary.ConfirmedIncompleteData);
+        Require(fixture.Sent.Count == previousSends
+          && fixture.Bot.ConfigurationDelivery.Confirmed.AppliedSettingName == "Default"
+          && fixture.Bot.ConfigurationDelivery.Confirmed.AppliedPayloadHash == previousHash
+          && !fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData);
       });
       Check("failed provisional transfer preserves the normal confirmed PT setting", () =>
       {
