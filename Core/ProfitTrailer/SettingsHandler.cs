@@ -100,6 +100,13 @@ namespace Core.ProfitTrailer
         {
           case Constants.ValueModeOffset:
             double offsetValue = SystemHelper.TextToDouble(newValueString, 0, "en-US");
+            if (offsetValue == 0)
+            {
+              // Zero is a valid offset and means the base property is unchanged.
+              // Preserve the exact original text, including an optional percent sign.
+              result = oldValueString;
+              break;
+            }
             if (offsetValue != 0)
             {
               bool ContainsPercent = false;
@@ -117,6 +124,13 @@ namespace Core.ProfitTrailer
 
           case Constants.ValueModeOffsetPercent:
             double offsetValuePercent = SystemHelper.TextToDouble(newValueString, 0, "en-US");
+            if (offsetValuePercent == 0)
+            {
+              // Zero percent is a valid offset and means the base property is unchanged.
+              // Returning the base also prevents callers from emitting an empty value.
+              result = oldValueString;
+              break;
+            }
             if (offsetValuePercent != 0)
             {
               bool ContainsPercent = false;

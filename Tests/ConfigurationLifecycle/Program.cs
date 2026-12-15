@@ -21,6 +21,27 @@ internal static class Program
   {
     try
     {
+      Check("zero offsets preserve the exact base property value", () =>
+      {
+        MethodInfo calculate = typeof(SettingsHandler).GetMethod(
+          "CalculatePropertyValue", BindingFlags.Static | BindingFlags.NonPublic);
+        Require(calculate != null);
+
+        string Apply(string property, string oldValue, string offset, out string key)
+        {
+          object[] arguments = { property, oldValue, offset, null };
+          string value = (string)calculate.Invoke(null, arguments);
+          key = (string)arguments[3];
+          return value;
+        }
+
+        Require(Apply("GLOBAL_Q_FORMULA_OFFSETPERCENT", "1", "0", out string percentKey) == "1");
+        Require(percentKey == "GLOBAL_Q_FORMULA");
+        Require(Apply("DEFAULT_trailing_profit_OFFSET", "0.25%", "0", out string offsetKey) == "0.25%");
+        Require(offsetKey == "DEFAULT_trailing_profit");
+        Require(Apply("GLOBAL_Q_FORMULA_OFFSETPERCENT", "1", "25", out _) == "1.25");
+        Require(Apply("GLOBAL_Q_FORMULA_OFFSET", "10", "2", out _) == "12");
+      });
       Check("AnalyzerState writes use a persistent file lock rather than a named OS mutex", () =>
       {
         using var fixture = new Fixture();
