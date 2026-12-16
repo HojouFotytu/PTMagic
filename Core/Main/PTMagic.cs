@@ -124,9 +124,6 @@ namespace Core.Main
     private System.Threading.Timer _freshnessWatchdog;
     private DateTimeOffset _lastFreshAnalysisUtc = DateTimeOffset.UtcNow;
     private DateTimeOffset _lastWatchdogAttemptUtc = DateTimeOffset.MinValue;
-    private long _watchdogGeneration;
-    private long _raidWatchdogGeneration;
-    private bool _watchdogActive;
     private int? _desiredHeldDefense;
     private string _desiredHeldPolicyHash;
     public ConfigurationDeliveryCoordinator ConfigurationDelivery => _configurationDelivery;
@@ -945,7 +942,6 @@ namespace Core.Main
             _provisionalDecision = false;
             _incompleteDataReason = "";
             _smsSuppressed = false;
-            _raidWatchdogGeneration = Interlocked.Read(ref _watchdogGeneration);
             _smsUnavailableMarkets.Clear();
             _decisionFresh = false;
             _decisionInputs.Clear();
@@ -1050,9 +1046,7 @@ namespace Core.Main
               this.CheckGlobalSettingsTriggers(ref triggeredSetting, ref matchedTriggers);
               RaidStage("GlobalSetting trigger evaluation");
               string previousActiveSettingName;
-              // Serialize the observation heartbeat and working Global preparation
-              // with watchdog delivery. A prior watchdog intervention cannot
-              // invalidate newly completed, fresh analysis.
+              // Update the heartbeat under the same lock used by the watchdog.
               lock (_deliveryGate)
               {
                 _decisionFresh = this.IsRaidFresh(out raidFreshnessReason);
@@ -1850,8 +1844,8 @@ namespace Core.Main
     {
       // Prepare the desired preset. Applied state is committed only after delivery.
       bool changed = !String.Equals(this.ActiveSettingName, triggeredSetting.SettingName, StringComparison.OrdinalIgnoreCase);
-      bool recovering = _watchdogActive || _configurationDelivery.Confirmed.IncompleteData ||
-        _raidWatchdogGeneration != Interlocked.Read(ref _watchdogGeneration);
+      // Only a confirmed incomplete delivery puts the next raid into recovery.
+      bool recovering = _configurationDelivery.Confirmed.IncompleteData;
       if (changed && !recovering && !_provisionalDecision && !this.EnforceSettingsReapply && !_firstSuccessfulRaidPending
         && this.LastSettingsChange > DateTime.UtcNow.AddMinutes(-PTMagicConfiguration.GeneralSettings.Application.FloodProtectionMinutes))
       {
@@ -2994,8 +2988,7 @@ namespace Core.Main
 
     private void SaveProfitTrailerPropertiesCore()
     {
-      // Actual observation age and Global result determine delivery quality,
-      // not a historical watchdog generation.
+      // Recheck observation age and the Global result immediately before delivery.
       PrepareProvisionalDelivery();
       _desiredGlobalSettingName = this.ActiveSettingName;
       _desiredSms = this.TriggeredSingleMarketSettings
@@ -3027,7 +3020,6 @@ namespace Core.Main
         _normalDecisionCommittedThisRaid = true;
         _firstSuccessfulRaidPending = false;
         _lastEffectivePayload = desired;
-        if (!_provisionalDecision) _watchdogActive = false;
         bool switched = !String.Equals(_raidPriorSetting?.SettingName, this.ActiveSettingName, StringComparison.OrdinalIgnoreCase);
         if (switched || this.GlobalSettingWritten) this.LastSettingsChange = DateTime.UtcNow;
         if (switched) this.LastRuntimeSummary.LastGlobalSettingSwitch = this.LastRuntime;

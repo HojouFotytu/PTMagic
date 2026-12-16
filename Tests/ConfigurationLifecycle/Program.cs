@@ -967,8 +967,8 @@ internal static class Program
         fixture.BeforeRaid();
         Set(fixture.Bot, "_lastFreshAnalysisUtc", DateTimeOffset.UtcNow.AddHours(-1));
         Call(fixture.Bot, "WatchdogTick", false);
-        Require(fixture.Sent.Count == 0
-          && Get<long>(fixture.Bot, "_raidWatchdogGeneration") == Get<long>(fixture.Bot, "_watchdogGeneration"));
+        Require(Get<DateTimeOffset>(fixture.Bot, "_lastWatchdogAttemptUtc") > DateTimeOffset.MinValue
+          && fixture.Sent.Count == 0 && !fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData);
         SetStatic(typeof(BinanceFuturesAnalyticsRuntime), "_currentRaidAsOfUtc", DateTimeOffset.UtcNow);
         object[] args = { fixture.Configuration.AnalyzerSettings.GlobalSettings.Single(setting => setting.SettingName == "Default"), new List<string>() };
         Call(fixture.Bot, "ActivateSetting", args);
@@ -979,6 +979,29 @@ internal static class Program
         Require(fixture.Sent.Last().SettingName == "Default" &&
           !fixture.Sent.Last().IncompleteData && !fixture.Sent.Last().SmsSuppressed &&
           fixture.Bot.TriggeredSingleMarketSettings.ContainsKey("BTCUSDT"));
+      });
+      Check("watchdog warnings preserve flood protection while a confirmed incomplete delivery allows recovery", () =>
+      {
+        foreach (bool incomplete in new[] { false, true })
+        {
+          using var fixture = new Fixture();
+          fixture.Configuration.GeneralSettings.Application.FloodProtectionMinutes = 15;
+          fixture.SelectRisk();
+          Set(fixture.Bot, "_selectionIndeterminate", incomplete);
+          Call(fixture.Bot, "SaveProfitTrailerProperties");
+          Require(fixture.Sent.Count == 1 && fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData == incomplete);
+
+          fixture.BeforeRaid();
+          fixture.Bot.LastSettingsChange = DateTime.UtcNow;
+          Call(fixture.Bot, "WatchdogTick", true);
+          Require(Get<DateTimeOffset>(fixture.Bot, "_lastWatchdogAttemptUtc") > DateTimeOffset.MinValue
+            && fixture.Sent.Count == 1 && fixture.Bot.ConfigurationDelivery.Confirmed.IncompleteData == incomplete);
+          var next = fixture.Configuration.AnalyzerSettings.GlobalSettings.Single(s => s.SettingName == "Default");
+          Call(fixture.Bot, "ActivateSetting", next, new List<string>());
+          Require(fixture.Bot.ActiveSettingName == (incomplete ? "Default" : "Risk"));
+          Require(fixture.Bot.GlobalSettingWritten == incomplete);
+          Require(fixture.Bot.LastRuntimeSummary.FloodProtectedSetting == (incomplete ? null : next));
+        }
       });
       Check("fresh provisional Global without FAILSAFE retains valid SMS and reason", () =>
       {
@@ -1686,7 +1709,6 @@ internal static class Program
       Bot.TriggeredSingleMarketSettings = new Dictionary<string, List<SingleMarketSetting>>(); Bot.SingleMarketSettingsCount = new Dictionary<string, int>();
       Bot.GlobalSettingWritten = false; Bot.SingleMarketSettingChanged = false;
       Set(Bot, "_provisionalDecision", false); Set(Bot, "_missingGlobalData", false);
-      Set(Bot, "_raidWatchdogGeneration", Get<long>(Bot, "_watchdogGeneration"));
     }
     public void SelectRisk()
     {
