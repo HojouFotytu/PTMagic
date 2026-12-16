@@ -145,7 +145,7 @@ namespace Core.MarketAnalyzer.MarketData
     public static string GetUnit(string metric)
     {
       string metricName = MarketTrendMetrics.Normalize(metric);
-      if (metricName == MarketTrendMetrics.BreadthExtreme24hDirection) return "";
+      if (metricName == MarketTrendMetrics.BreadthExtremeDirection) return "";
       if (BreadthExtremeHistory.IsMetric(metricName)) return " min";
       if (ContextualMarketMetrics.IsProjectedFunding(metricName)) return "x";
       if (ContextualMarketMetrics.IsFunding(metricName)) return " pp/day";
@@ -216,8 +216,10 @@ namespace Core.MarketAnalyzer.MarketData
         return false;
       }
 
-      string incompatible = MarketTrendTimeframe.Incompatibility(marketTrend,
-        MarketTrendTimeframe.SourceInterval(configuration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes));
+      var interval = MarketTrendTimeframe.SourceInterval(configuration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
+      string incompatible = MarketTrendTimeframe.Incompatibility(marketTrend, interval);
+      if (incompatible == null && BreadthExtremeHistory.IsMetric(normalizedMetric))
+        incompatible = BreadthExtremeHistory.Incompatibility(marketTrend, interval);
       if (incompatible != null)
       {
         error = incompatible;

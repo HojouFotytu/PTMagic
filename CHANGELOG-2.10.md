@@ -1,20 +1,23 @@
 # PTMagic 2.10 — Cumulative release changes
 
-## December 16, 2026 — Closed five-minute breadth extremes
+## December 16, 2026 — Configurable breadth extremes
 
-Three optional Global metrics use the existing Binance candle feed. They measure breadth levels, independently of `BreadthChangePercentile`. Enable a metric by name in the appropriate Exchange MarketTrend's `Metrics` list. It computes its own breadth dependency. No preset, trigger, trading rule or default selection changes with this release.
+Enable any of these four Global metrics in the `Metrics` list of an Exchange MarketTrend. They compare the level of `Breadth` (the percentage of valid markets with a positive return). `BreadthChangePercentile` continues to rank changes independently.
 
-| Metric | Trend | Current value |
-| --- | --- | --- |
-| `BreadthExtreme24hDirection` | 15 minutes | +1 for the newest high, −1 for the newest low, 0 for neither in the past 120 minutes |
-| `BreadthExtreme24hAgeMinutes` | 15 minutes | 0 through 115 in five-minute steps, capped at 120 for no recent extreme |
-| `Top100BreadthLow24hAgeMinutes` | 30 minutes | 0 through 55 in five-minute steps, capped at 60 for no recent low. A later high preserves the low. |
+| Metric | Value |
+| --- | --- |
+| `BreadthExtremeDirection` | +1 if the latest event was a high, −1 if it was a low, 0 if comparisons have begun and neither has occurred |
+| `BreadthExtremeAgeMinutes` | Minutes since the latest high or low |
+| `BreadthLowAgeMinutes` | Minutes since the last low, even if a high followed |
+| `BreadthHighAgeMinutes` | Minutes since the last high, even if a low followed |
 
-Use direct values in triggers. Delta is unavailable for these event readings. Zero minutes means the event happened at the latest closed candle. The Monitor shows High, Low or None for direction, minutes or None for age, and `--` with a reason when unavailable. A missing value never receives a numeric code.
+Each trend uses its own `TrendMinutes`, currency, filters and `MaxMarkets`. A positive maximum takes up to that many eligible markets by 24-hour turnover before the normal 90% coverage check. Zero includes the whole eligible population. The Monitor editor exposes `BreadthExtremeLookbackMinutes` per trend. Its default is 1,440 minutes. Both the return period and the lookback must be positive multiples of the selected `CandleIntervalMinutes` (3 or 5). An invalid lookback leaves other metrics on the trend available.
 
-At each closed five-minute endpoint the Analyzer compares the unrounded percentage of positive returns with the preceding 288 valid levels. Only a strict high or low qualifies. Ties leave the age unchanged. The 15-minute series uses the trend's eligible population. The 30-minute series selects the first 100 eligible markets by 24-hour turnover before validating returns. It needs 100 eligible markets. The usual 90% return coverage applies to each reading. A three-minute candle source leaves these metrics unavailable without changing other valid metrics or fetching another interval.
+Each closed candle is compared with exactly `BreadthExtremeLookbackMinutes / CandleIntervalMinutes` preceding levels, excluding the current reading. Only a strict high or low counts. Ties leave the clocks running. Zero minutes means the event occurred on the latest closed candle. Ages have no expiry. Use direct trigger values and an exclusive `MaxChange` to impose an age limit. Delta is unavailable. The Monitor shows High, Low or None for direction and minutes for each age. Missing history and ages of events that have yet to occur appear as `--` with a reason.
 
-The Analyzer stores the first complete level per close in `_data/BreadthHistory` before Global selection. A repeated calculation that changes event classification makes that comparison unavailable throughout its event window. The original level remains the reference for later closes. A valid restart resumes from the saved close. A missed close, a changed series definition or unreadable history requires a new continuous series. The 15-minute and Top-100 series need 312 and 300 consecutive readings respectively, about 26 and 25 hours from a cold start. No extra exchange calls, decision-log replay or reconstruction with today's rankings is needed. Only selected series are recorded.
+For example, with five-minute candles, the default lookback compares 288 preceding readings. Use `TrendMinutes=15` and `MaxMarkets=0` for market-wide 15-minute breadth. A separate trend with `TrendMinutes=30` and `MaxMarkets=100` measures 30-minute breadth across the top 100. Either trend can use any of the four metrics. No presets, trading settings or triggers have been changed.
+
+Only opted-in trends store levels and the last high and low timestamps under `_data/BreadthHistory`. They use the existing candle feed and require no additional exchange requests. The first comparison needs one full lookback plus the current close (289 readings at five minutes or 481 at three minutes by default). The Analyzer must observe every close. A missed close, changed series definition or unusable cache requires fresh history. Restarts resume compatible history. The first valid reading for a close remains the reference. If repeated calculations disagree on an event, the affected side remains unknown until another confirmed event on that side. A subsequent confirmed high or low resolves the latest direction and its age.
 
 ## December 8 — Selectable normalized OHLCV resolution
 

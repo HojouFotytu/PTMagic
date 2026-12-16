@@ -150,9 +150,9 @@ namespace Monitor.Pages
       new GlobalMetricGroup("Market Structure",
         MarketTrendMetrics.Breadth, MarketTrendMetrics.Dispersion,
         MarketTrendMetrics.Concentration),
-      new GlobalMetricGroup("24h Breadth Extremes",
-        MarketTrendMetrics.BreadthExtreme24hDirection, MarketTrendMetrics.BreadthExtreme24hAgeMinutes,
-        MarketTrendMetrics.Top100BreadthLow24hAgeMinutes),
+      new GlobalMetricGroup("Breadth Extremes",
+        MarketTrendMetrics.BreadthExtremeDirection, MarketTrendMetrics.BreadthExtremeAgeMinutes,
+        MarketTrendMetrics.BreadthLowAgeMinutes, MarketTrendMetrics.BreadthHighAgeMinutes),
       new GlobalMetricGroup("Volatility",
         MarketTrendMetrics.MedianATRP, MarketTrendMetrics.VolatilityBreadth),
       new GlobalMetricGroup("Volume Expansion",
@@ -421,15 +421,10 @@ namespace Monitor.Pages
         return "--";
       }
 
-      if (metric == MarketTrendMetrics.BreadthExtreme24hDirection)
+      if (metric == MarketTrendMetrics.BreadthExtremeDirection)
         return feature.Value.Value > 0 ? "High" : feature.Value.Value < 0 ? "Low" : "None";
       if (BreadthExtremeHistory.IsMetric(metric))
-      {
-        int expiry = metric == MarketTrendMetrics.Top100BreadthLow24hAgeMinutes
-          ? BreadthExtremeHistory.LowWindowMinutes : BreadthExtremeHistory.ExtremeWindowMinutes;
-        return feature.Value.Value >= expiry ? "None" :
-          feature.Value.Value.ToString("0", CultureInfo.InvariantCulture) + " min";
-      }
+        return feature.Value.Value.ToString("0", CultureInfo.InvariantCulture) + " min";
       if (metric == MarketTrendMetrics.MedianFundingRate)
       {
         return feature.Value.Value.ToString("+0.000000;-0.000000;0.000000",
@@ -491,9 +486,10 @@ namespace Monitor.Pages
         MarketTrendMetrics.MedianPricePathEfficiency => "Median Price Path Efficiency",
         MarketTrendMetrics.MeanMedianSpread => "Mean-Median Spread",
         MarketTrendMetrics.Breadth => "Positive Breadth",
-        MarketTrendMetrics.BreadthExtreme24hDirection => "Latest 15m extreme",
-        MarketTrendMetrics.BreadthExtreme24hAgeMinutes => "Extreme age",
-        MarketTrendMetrics.Top100BreadthLow24hAgeMinutes => "Top-100 low age",
+        MarketTrendMetrics.BreadthExtremeDirection => "Latest extreme",
+        MarketTrendMetrics.BreadthExtremeAgeMinutes => "Extreme age",
+        MarketTrendMetrics.BreadthLowAgeMinutes => "Low age",
+        MarketTrendMetrics.BreadthHighAgeMinutes => "High age",
         MarketTrendMetrics.Dispersion => "Dispersion",
         MarketTrendMetrics.Concentration => "Top10 Return Advantage",
         MarketTrendMetrics.MedianATRP => "Median ATRP",
@@ -548,9 +544,10 @@ namespace Monitor.Pages
     {
       return metric switch
       {
-        MarketTrendMetrics.BreadthExtreme24hDirection => "Latest strict 24h high (+1) or low (−1) of 15m breadth in the last 120 minutes. Every 5m close is compared with the preceding 288 readings. A tie leaves the clock unchanged. None (0) requires complete history.",
-        MarketTrendMetrics.BreadthExtreme24hAgeMinutes => "Minutes since the latest strict 24h extreme of 15m breadth. Zero means this close. None (120) means no event under two hours old. Missing history is unavailable.",
-        MarketTrendMetrics.Top100BreadthLow24hAgeMinutes => "Minutes since the latest strict 24h low of 30m breadth among the top 100 markets by turnover. A subsequent high leaves this low intact. None (60) means no low under one hour old. Missing history is unavailable.",
+        MarketTrendMetrics.BreadthExtremeDirection => "Latest strict high (+1) or low (−1) of this trend’s breadth against its configured lookback. Ties leave the clock unchanged. None (0) means a complete comparison is available but no event has occurred.",
+        MarketTrendMetrics.BreadthExtremeAgeMinutes => "Minutes since the latest strict breadth high or low. Zero means this close. Ages are unavailable until the first qualifying event.",
+        MarketTrendMetrics.BreadthLowAgeMinutes => "Minutes since the last strict breadth low. A later high or an equal reading leaves the low’s clock running.",
+        MarketTrendMetrics.BreadthHighAgeMinutes => "Minutes since the last strict breadth high. A later low or an equal reading leaves the high’s clock running.",
         MarketTrendMetrics.PriceTrend => "Arithmetic mean percentage price change of valid markets over this MarketTrend timeframe, calculated from normalized closed-candle data. Blank Metrics uses normalized PriceTrend. TrendThreshold excludes price outliers from this mean only, not from the other metrics. Fiat mode converts quote-denominated returns using synchronized quote/USDT prices.",
         MarketTrendMetrics.MedianPriceTrend => "Median percentage price change of valid markets over this MarketTrend timeframe. The median is resistant to a small number of extreme movers.",
         MarketTrendMetrics.PricePathEfficiency => "Dimensionless 0–1 directness of an asset\'s closed-candle price path over the configured rolling MarketTrend duration; direction comes from PriceTrend. Fully closed, contiguous sources are required; a flat or too-short path is unavailable. Fiat mode uses aligned converted prices.",
@@ -585,6 +582,14 @@ namespace Monitor.Pages
         MarketTrendMetrics.TakerImbalanceDispersion => "Cross-sectional population standard deviation of already-calculated per-asset TakerImbalance values (0–1). Measures polarization, not direction; every valid market has equal weight. Requires 90% source-verified coverage.",
         _ => metric
       };
+    }
+
+    public string GlobalFeatureTooltip(MarketTrendAnalyticsMonitorTrend trend, string metric, FeatureValueSnapshot feature)
+    {
+      string detail = FeatureTooltip(feature);
+      if (feature == null || !BreadthExtremeHistory.IsMetric(metric)) return detail;
+      string basis = trend?.HistoryRequirements?.FirstOrDefault(r => r.Metric == metric)?.Basis;
+      return String.IsNullOrWhiteSpace(basis) ? detail : basis + " " + detail;
     }
 
     public string FeatureTooltip(FeatureValueSnapshot feature)

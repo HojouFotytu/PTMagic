@@ -45,19 +45,20 @@ internal static class Program
   private static void MetricRegistry()
   {
     string[] names = MarketTrendMetrics.Names.ToArray();
-    Check(names.Length == 93 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 93, "Registry must have 93 distinct metrics.");
+    Check(names.Length == 94 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 94, "Registry must have 94 distinct metrics.");
     int global = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       (scope == MarketTrendMetricScope.Both || scope == MarketTrendMetricScope.Global));
     int assetOnly = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       scope == MarketTrendMetricScope.Asset);
-    Check(global == 70 && assetOnly == 23 &&
+    Check(global == 71 && assetOnly == 23 &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.PricePathEfficiency, out var pathScope) &&
       pathScope == MarketTrendMetricScope.Asset &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.MedianPricePathEfficiency, out var medianPathScope) &&
       medianPathScope == MarketTrendMetricScope.Global &&
-      names.Contains(MarketTrendMetrics.BreadthExtreme24hDirection) &&
-      names.Contains(MarketTrendMetrics.BreadthExtreme24hAgeMinutes) &&
-      names.Contains(MarketTrendMetrics.Top100BreadthLow24hAgeMinutes) &&
+      names.Contains(MarketTrendMetrics.BreadthExtremeDirection) &&
+      names.Contains(MarketTrendMetrics.BreadthExtremeAgeMinutes) &&
+      names.Contains(MarketTrendMetrics.BreadthLowAgeMinutes) &&
+      names.Contains(MarketTrendMetrics.BreadthHighAgeMinutes) &&
       names.Contains(MarketTrendMetrics.TakerBuyRatio) &&
       names.Contains(MarketTrendMetrics.TakerImbalance) && names.Contains(MarketTrendMetrics.FundingRate) &&
       names.Contains(MarketTrendMetrics.FundingSum) &&
@@ -78,7 +79,7 @@ internal static class Program
       names.Contains(MarketTrendMetrics.SellerFlowPriceConfirmationVolumeShare) &&
       names.Contains(MarketTrendMetrics.BuyerFlowPriceDivergenceVolumeShare) &&
       names.Contains(MarketTrendMetrics.SellerFlowPriceDivergenceVolumeShare), "Wrong retained metric scope.");
-    Passed("93-metric catalogue: 70 global-capable and 23 asset-only");
+    Passed("94-metric catalogue: 71 global-capable and 23 asset-only");
   }
 
   private static void FundingQuota()

@@ -362,7 +362,7 @@ else
                           @foreach (string metric in group.Metrics)
                           {
                             Core.MarketAnalyzer.MarketData.FeatureValueSnapshot feature = Model.GetGlobalMetric(trend, metric);
-                            <div class="market-wide-group-line @Model.GlobalMetricColorClass(metric, feature)" data-toggle="tooltip" data-placement="top" title="@Model.FeatureTooltip(feature)">
+                            <div class="market-wide-group-line @Model.GlobalMetricColorClass(metric, feature)" data-toggle="tooltip" data-placement="top" title="@Model.GlobalFeatureTooltip(trend, metric, feature)">
                               @Model.FormatMetric(metric, feature)
                             </div>
                           }

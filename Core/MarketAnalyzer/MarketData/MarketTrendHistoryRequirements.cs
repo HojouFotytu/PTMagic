@@ -94,11 +94,13 @@ namespace Core.MarketAnalyzer.MarketData
         }
         else if (BreadthExtremeHistory.IsMetric(metric))
         {
-          bool top100 = metric == MarketTrendMetrics.Top100BreadthLow24hAgeMinutes;
-          basis = BreadthExtremeHistory.Incompatibility(trend, sourceInterval, top100) ??
-            "One rolling return and its reference close per market. Separately retains " +
-            BreadthExtremeHistory.RequiredReadings(top100) + " consecutive 5m " +
-            (top100 ? "Top-100 " : "") + "breadth readings locally, including 288 preceding levels per comparison.";
+          // Only the current return needs OHLCV retention. The longer comparison
+          // window consists of the original, locally recorded breadth levels.
+          int minutes = (int)sourceInterval.TotalMinutes;
+          basis = BreadthExtremeHistory.Incompatibility(trend, sourceInterval) ??
+            "Rolling " + trend.TrendMinutes + "m breadth versus " +
+            (trend.BreadthExtremeLookbackMinutes / minutes) + " preceding closed " + minutes +
+            "m levels (" + trend.BreadthExtremeLookbackMinutes + " minutes). Uses local history and uncapped event ages.";
         }
         else if (metric == MarketTrendMetrics.Top50Breadth || metric == MarketTrendMetrics.Top75Breadth ||
           metric == MarketTrendMetrics.Top100Breadth)

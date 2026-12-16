@@ -165,6 +165,10 @@ namespace Core.Main.DataObjects.PTMagicData
     [DefaultValue("")]
     public string Metrics { get; set; } = "";
 
+    // Clock minutes of preceding closed breadth levels, sampled at CandleIntervalMinutes.
+    [DefaultValue(1440)]
+    public int BreadthExtremeLookbackMinutes { get; set; } = 1440;
+
     // Phase 1C lookbacks count complete MarketTrend.TrendMinutes periods.
     [DefaultValue(14)]
     public int ATRPeriod { get; set; } = 14;

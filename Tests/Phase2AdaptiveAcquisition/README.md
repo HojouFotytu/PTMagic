@@ -2,7 +2,7 @@
 
 ## December 16, 2026 — Local breadth history
 
-The registry now contains 93 names, 70 global-capable and 23 asset-only. The three new Global values share the two existing breadth calculations. The acquisition contract is unchanged.
+The registry now contains 94 names, 71 global-capable and 23 asset-only. The four optional breadth extremes share the existing breadth calculation for each MarketTrend. The acquisition contract is unchanged.
 
 ## December 9, 2026 — Current catalogue and selectable OHLCV regression
 

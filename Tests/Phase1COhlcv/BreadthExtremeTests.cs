@@ -7,135 +7,169 @@ internal static partial class Program
   private static void TestBreadthExtremes()
   {
     string root = Path.Combine(Path.GetTempPath(), "ptm-breadth-" + Guid.NewGuid().ToString("N"));
-    var trend = new MarketTrend { Name = "Fast", TrendMinutes = 15,
-      Metrics = BreadthExtreme24hDirection + "," + BreadthExtreme24hAgeMinutes };
-    var top = new MarketTrend { Name = "Liquid", TrendMinutes = 30, Metrics = Top100BreadthLow24hAgeMinutes };
+    string metrics = String.Join(",", BreadthExtremeDirection, BreadthExtremeAgeMinutes, BreadthLowAgeMinutes, BreadthHighAgeMinutes);
+    var trend = new MarketTrend { Name = "Fast", TrendMinutes = 20, BreadthExtremeLookbackMinutes = 15, Metrics = metrics };
 
-    // Feed the real rolling return path with exact, closed endpoints. Reopen the
-    // history each time to exercise disk persistence, including conflict flags.
-    MarketTrendAnalysisSnapshot At(MarketTrend t, int bar, int rising, int missing = 0,
-      int delay = 1, string policy = "A", bool writer = true)
+    // Use the production ranking and rolling return paths. Reopen the saved
+    // history on every calculation, including multiple raids on the same close.
+    MarketTrendAnalysisSnapshot At(MarketTrend t, int bar, int rising, int minutes = 5, int missing = 0,
+      int delay = 1, string policy = "A", bool writer = true, int size = 10)
     {
       var store = NewStore();
-      int size = t == top ? 101 : 10;
+      var interval = TimeSpan.FromMinutes(minutes);
+      DateTimeOffset end = Start.AddMinutes(120 + minutes * bar);
       var names = Enumerable.Range(0, size).Select(i => "C" + i + "USDT").ToArray();
-      DateTimeOffset end = Start.AddMinutes(60 + 5 * bar);
-      for (int i = missing; i < size; i++)
+      var recent = new Dictionary<string, Market>();
+      for (int i = size - 1; i >= 0; i--)
       {
+        recent[names[i]] = new Market { Volume24h = size - i };
+        if (i < missing) continue;
         void Candle(DateTimeOffset close, double price) => store.UpsertCandle(new MarketCandle
         {
-          Symbol = names[i], Interval = Interval, OpenTimeUtc = close - Interval,
+          Symbol = names[i], Interval = interval, OpenTimeUtc = close - interval,
           CloseTimeUtc = close.AddMilliseconds(-1), IsClosed = true,
           Open = price, High = price, Low = price, Close = price, TradeCount = 1, BaseVolume = 1, QuoteVolume = 100
         });
         Candle(end.AddMinutes(-t.TrendMinutes), 100);
-        Candle(end, i < rising || i == 100 ? 101 : 100);
+        Candle(end, i < rising ? 101 : 100);
       }
-      return MarketTrendAnalyticsEngine.Calculate(t, names, Array.Empty<string>(), store, Interval, end.AddSeconds(delay),
-        breadthHistory: writer ? new BreadthExtremeHistory(root, policy) : null);
+      var universe = new AnalyzerUniverseSnapshot(end, "USDT", names.Select(n => new AnalyzerUniverseMarket { Symbol = n }));
+      var population = MarketTrendPopulationSelector.Select(t, recent, universe, "USDT", store, interval, end.AddSeconds(delay));
+      return MarketTrendAnalyticsEngine.Calculate(t, population.GlobalSymbols, population.AssetSymbols, store, interval,
+        end.AddSeconds(delay), breadthHistory: writer ? new BreadthExtremeHistory(root, policy) : null);
     }
 
-    void Event(int bar, int rising, int direction, int age, int delay = 1)
+    void Event(int bar, int rising, int direction, int? high, int? low, int delay = 1)
     {
       var result = At(trend, bar, rising, delay: delay);
-      Near(result.MarketMetrics[BreadthExtreme24hDirection], direction, "extreme direction at " + bar);
-      Near(result.MarketMetrics[BreadthExtreme24hAgeMinutes], age, "extreme age at " + bar);
-      Assert(result.MarketMetrics.Count == 2 && result.MarketMetrics[BreadthExtreme24hAgeMinutes].SourceDataTimestampUtc
-        == result.ExpectedClosedCandleTimeUtc, "Only selected values on the pinned close");
+      Near(result.MarketMetrics[BreadthExtremeDirection], direction, "direction at " + bar);
+      void Age(string metric, int? expected)
+      {
+        var reading = result.MarketMetrics[metric];
+        if (expected.HasValue) Near(reading, expected.Value, metric + " at " + bar);
+        else Invalid(reading, metric + " before first event");
+        Assert(reading.SourceDataTimestampUtc == result.ExpectedClosedCandleTimeUtc, "age uses the pinned close");
+      }
+      Age(BreadthExtremeAgeMinutes, direction > 0 ? high : direction < 0 ? low : null);
+      Age(BreadthHighAgeMinutes, high);
+      Age(BreadthLowAgeMinutes, low);
+      Assert(result.MarketMetrics.Count == 4, "only selected metrics");
     }
-    FeatureValueSnapshot Low(int bar, int rising, int missing = 0) =>
-      At(top, bar, rising, missing).MarketMetrics[Top100BreadthLow24hAgeMinutes];
 
     try
     {
-      var legacy = new MarketTrend { Name = "Fast", TrendMinutes = 15, Metrics = "Breadth" };
-      Near(At(legacy, 0, 6).MarketMetrics[Breadth], 60, "unchanged ordinary breadth");
-      var wrong = new MarketTrend { Name = "Wrong", TrendMinutes = 20, Metrics = "Breadth," + BreadthExtreme24hDirection };
-      var wrongResult = At(wrong, 0, 6);
-      Invalid(wrongResult.MarketMetrics[BreadthExtreme24hDirection], "wrong trend duration");
-      Near(wrongResult.MarketMetrics[Breadth], 60, "incompatible event does not disable ordinary breadth");
-      var threeSource = NewStore();
-      for (int i = 0; i <= 5; i++)
+      var ordinary = new MarketTrend { Name = "Ordinary", TrendMinutes = 15, Metrics = Breadth };
+      Near(At(ordinary, 0, 6).MarketMetrics[Breadth], 60, "ordinary breadth");
+      ordinary.Metrics += "," + BreadthExtremeDirection;
+      foreach (int invalid in new[] { -5, 0, 7 })
       {
-        var open = Start.AddMinutes(i * 3);
-        threeSource.UpsertCandle(new MarketCandle
-        {
-          Symbol = "AUSDT", Interval = TimeSpan.FromMinutes(3), OpenTimeUtc = open,
-          CloseTimeUtc = open.AddMinutes(3).AddMilliseconds(-1), IsClosed = true,
-          Open = 10, High = 15, Low = 10, Close = 10 + i
-        });
+        ordinary.BreadthExtremeLookbackMinutes = invalid;
+        var wrong = At(ordinary, 0, 6);
+        Invalid(wrong.MarketMetrics[BreadthExtremeDirection], "invalid comparison duration");
+        Near(wrong.MarketMetrics[Breadth], 60, "incompatible event keeps ordinary breadth available");
       }
-      var three = MarketTrendAnalyticsEngine.Calculate(trend, new[] { "AUSDT" }, Array.Empty<string>(),
-        threeSource, TimeSpan.FromMinutes(3), Start.AddMinutes(18), new[] { Breadth, BreadthExtreme24hDirection },
-        breadthHistory: new BreadthExtremeHistory(root));
-      Near(three.MarketMetrics[Breadth], 100, "ordinary 3m-source breadth remains valid");
-      Assert(three.MarketMetrics[BreadthExtreme24hDirection].InvalidReason.Contains("5m source"), "no 3m substitution");
       Assert(!Directory.Exists(root), "disabled and incompatible trends write no history");
-      Assert(BinanceFuturesAnalyticsRuntime.ValidateMetricReference(trend, BreadthExtreme24hDirection, true, out _)
+      Assert(BinanceFuturesAnalyticsRuntime.ValidateMetricReference(trend, BreadthExtremeDirection, true, out _)
         && !BinanceFuturesAnalyticsRuntime.ValidateMetricReference(trend, Breadth, true, out _),
         "the hidden breadth dependency is not a trigger");
       _passed++;
 
-      for (int i = 0; i < 311; i++)
+      for (int i = 0; i < 3; i++)
+        foreach (var reading in At(trend, i, 5).MarketMetrics.Values)
+          Invalid(reading, "requires three preceding levels");
+      Event(3, 5, 0, null, null);
+      Event(4, 8, 1, 0, null);
+      Event(4, 8, 1, 0, null, delay: 299);
+      Event(5, 8, 1, 5, null);
+      Event(6, 2, -1, 10, 0);
+      Event(7, 9, 1, 0, 5);
+      for (int i = 8; i <= 36; i++) Event(i, 5, 1, (i - 7) * 5, (i - 6) * 5);
+      Event(37, 4, -1, 150, 0);
+      Event(37, 3, -1, 150, 0);
+      Event(38, 4, -1, 155, 5);
+      _passed++;
+
+      // A repeated 3 would tie if the duplicate at 37 had overwritten the first 4.
+      foreach (int retry in new[] { 3, 4 })
       {
-        int level = i == 0 ? 10 : i == 288 ? 8 : 5;
-        var snapshot = At(trend, i, level);
-        Invalid(snapshot.MarketMetrics[BreadthExtreme24hDirection], "requires all 312 closes");
-        Invalid(snapshot.MarketMetrics[BreadthExtreme24hAgeMinutes], "unknown age before full window");
+        var disputed = At(trend, 38, retry).MarketMetrics;
+        Invalid(disputed[BreadthExtremeDirection], "disputed direction");
+        Invalid(disputed[BreadthExtremeAgeMinutes], "disputed age");
+        Invalid(disputed[BreadthLowAgeMinutes], "disputed low");
+        Near(disputed[BreadthHighAgeMinutes], 155, "undisputed high");
       }
-      // Point 288 did not beat point 0. At 311 it is still inside the event window.
-      Event(311, 5, 0, 120);
-      Event(312, 8, 0, 120);
-      Event(313, 9, 1, 0);
-      Event(313, 9, 1, 0, delay: 299);
-      Event(314, 9, 1, 5);
-      Event(315, 2, -1, 0);
-      Event(316, 2, -1, 5);
-      Event(317, 10, 1, 0);
-      for (int i = 318; i <= 340; i++) Event(i, 5, 1, (i - 317) * 5);
-      Event(341, 5, 0, 120);
-      Event(342, 0, -1, 0);
-      Event(342, 1, -1, 0); // still a low, but the first level must remain zero
-      Event(343, 0, -1, 5);
-      Invalid(At(trend, 342, 9).MarketMetrics[BreadthExtreme24hDirection], "out-of-order close");
-      Invalid(At(trend, 344, 6, writer: false).MarketMetrics[BreadthExtreme24hDirection], "historical replay cannot append");
-      Event(344, 4, -1, 10);
+      Event(39, 7, 1, 0, null);
+      Event(40, 1, -1, 5, 0);
+      Invalid(At(trend, 39, 9).MarketMetrics[BreadthExtremeDirection], "out-of-order close");
+      Invalid(At(trend, 41, 10, writer: false).MarketMetrics[BreadthExtremeDirection], "replay cannot append");
+      Event(41, 1, -1, 10, 5);
       _passed++;
 
-      for (int i = 0; i < 299; i++) Invalid(Low(i, 50), "Top-100 requires all 300 closes");
-      Near(Low(299, 40), 0, "fresh Top-100 low");
-      Near(Low(300, 60), 5, "later high preserves low");
-      Near(Low(301, 40), 10, "equal low does not renew");
-      for (int i = 302; i <= 310; i++) Near(Low(i, 50), (i - 299) * 5, "low under 60 minutes");
-      Near(Low(311, 50), 60, "low expires at 60 minutes");
-      Near(Low(312, 30), 0, "low after expiry");
-      Near(Low(312, 31), 0, "same decision on repeated close");
-      Near(Low(313, 30), 5, "first level preserved");
-      Invalid(Low(313, 29), "repeated close changes decision");
-      Invalid(Low(313, 30), "conflict survives restart and identical retry");
-      for (int i = 314; i <= 324; i++) Invalid(Low(i, 50), "conflicted event remains unknown inside window");
-      Near(Low(325, 50), 60, "conflict leaves event window");
-      Invalid(Low(326, 0, missing: 11), "failed Top-100 coverage cannot promote the 101st market");
-      var repaired = Low(326, 30);
-      Near(repaired, 60, "first complete observation at this close");
-      Assert(repaired.SampleCount == 100 && repaired.EligibleSampleCount == 100, "frozen Top-100 input");
-      _passed++;
-
-      Invalid(At(trend, 345, 0, missing: 2).MarketMetrics[BreadthExtreme24hDirection], "inadequate coverage");
-      var gap = At(trend, 346, 10);
-      Invalid(gap.MarketMetrics[BreadthExtreme24hAgeMinutes], "gap invalidates previous event");
-      Assert(gap.MarketMetrics[BreadthExtreme24hAgeMinutes].InvalidReason.Contains("1/312"), "restarted history");
-      Assert(At(trend, 347, 5).MarketMetrics[BreadthExtreme24hAgeMinutes].InvalidReason.Contains("2/312"),
-        "consecutive recovery");
-      Assert(At(trend, 348, 5, policy: "B").MarketMetrics[BreadthExtreme24hAgeMinutes].InvalidReason.Contains("1/312"),
+      Invalid(At(trend, 42, 0, missing: 2).MarketMetrics[BreadthExtremeDirection], "inadequate coverage");
+      for (int i = 43; i < 46; i++)
+      {
+        var gap = At(trend, i, 5);
+        Invalid(gap.MarketMetrics[BreadthExtremeAgeMinutes], "gap invalidates previous event");
+        Assert(gap.MarketMetrics[BreadthExtremeAgeMinutes].InvalidReason.Contains((i - 42) + "/4"), "consecutive recovery");
+      }
+      Event(46, 6, 1, 0, null);
+      Assert(At(trend, 47, 5, policy: "B").MarketMetrics[BreadthExtremeAgeMinutes].InvalidReason.Contains("1/4"),
         "population policy change isolates history");
-      string file = Directory.GetFiles(root, "*-breadth.json").Single();
+      string file = Directory.GetFiles(root, "*-5m.json").Single();
       File.WriteAllText(file, "{");
-      Assert(At(trend, 349, 5, policy: "B").MarketMetrics[BreadthExtreme24hAgeMinutes].InvalidReason.Contains("1/312"),
-        "torn history never supplies an event");
+      Assert(At(trend, 48, 5, policy: "B").MarketMetrics[BreadthExtremeAgeMinutes].InvalidReason.Contains("1/4"),
+        "damaged history never supplies an event");
       using (File.Open(file + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-        Invalid(At(trend, 350, 5, policy: "B").MarketMetrics[BreadthExtreme24hDirection], "history lock unavailable");
+        Invalid(At(trend, 49, 5, policy: "B").MarketMetrics[BreadthExtremeDirection], "history lock unavailable");
       Assert(!Directory.EnumerateFiles(root, "*.tmp").Any(), "no temporary history left after publish");
+      _passed++;
+
+      var three = new MarketTrend { Name = "Fast", TrendMinutes = 9, BreadthExtremeLookbackMinutes = 6,
+        MaxMarkets = 4, Metrics = BreadthLowAgeMinutes };
+      Invalid(At(three, 0, 2, 3).MarketMetrics[BreadthLowAgeMinutes], "three-minute series starts separately");
+      Invalid(At(three, 1, 3, 3).MarketMetrics[BreadthLowAgeMinutes], "second baseline close");
+      var only = At(three, 2, 1, 3).MarketMetrics.Single();
+      Assert(only.Key == BreadthLowAgeMinutes && only.Value.SampleCount == 4, "one selected metric over four markets");
+      Near(only.Value, 0, "three-minute low");
+      Near(At(three, 3, 4, 3).MarketMetrics[BreadthLowAgeMinutes], 3, "later high preserves the low");
+      three.Metrics = metrics;
+      var both = At(three, 4, 5, 3).MarketMetrics;
+      Near(both[BreadthHighAgeMinutes], 3, "fifth market excluded, equal high does not renew");
+      Near(both[BreadthLowAgeMinutes], 6, "newly selected metrics reuse the same series");
+      Near(both[BreadthExtremeDirection], 1, "latest three-minute event");
+      three.BreadthExtremeLookbackMinutes = 12;
+      Assert(At(three, 5, 0, 3).MarketMetrics[BreadthLowAgeMinutes].InvalidReason.Contains("1/5"), "lookback change");
+      three.MaxMarkets = 7;
+      Assert(At(three, 6, 0, 3).MarketMetrics[BreadthLowAgeMinutes].InvalidReason.Contains("1/5"), "population change");
+      three.TrendMinutes = 12;
+      Assert(At(three, 7, 0, 3).MarketMetrics[BreadthLowAgeMinutes].InvalidReason.Contains("1/5"), "return duration change");
+      _passed++;
+
+      var liquid = new MarketTrend { Name = "Liquid", TrendMinutes = 30, MaxMarkets = 100,
+        Metrics = BreadthLowAgeMinutes, BreadthExtremeLookbackMinutes = 5 };
+      Invalid(At(liquid, 0, 50, size: 101).MarketMetrics[BreadthLowAgeMinutes], "first ranked level");
+      Invalid(At(liquid, 1, 40, missing: 11, size: 101).MarketMetrics[BreadthLowAgeMinutes], "no replacement by rank 101");
+      var repaired = At(liquid, 1, 40, size: 101).MarketMetrics[BreadthLowAgeMinutes];
+      Near(repaired, 0, "first complete observation on this close");
+      Assert(repaired.SampleCount == 100 && repaired.EligibleSampleCount == 100, "top 100 by volume");
+      _passed++;
+
+      var daily = new MarketTrend { Name = "Daily", TrendMinutes = 15, Metrics = metrics };
+      for (int i = 0; i < 288; i++)
+        Invalid(At(daily, i, i == 0 ? 10 : 5).MarketMetrics[BreadthExtremeDirection], "288 preceding levels required");
+      Near(At(daily, 288, 8).MarketMetrics[BreadthExtremeDirection], 0, "oldest level included");
+      Near(At(daily, 289, 9).MarketMetrics[BreadthExtremeDirection], 1, "oldest level evicted");
+      var requirements = MarketTrendHistoryRequirements.Describe(daily, new[] { BreadthExtremeDirection }, TimeSpan.FromMinutes(3), Start);
+      Assert(requirements.Single().Basis.Contains("480 preceding"), "default lookback uses 480 three-minute readings");
+      _passed++;
+
+      // More than 64 KiB of consecutive levels must survive reopening the file.
+      var weekly = new MarketTrend { Name = "Weekly", TrendMinutes = 60, Metrics = BreadthHighAgeMinutes,
+        BreadthExtremeLookbackMinutes = 10080 };
+      for (int i = 0; i < 2016; i++)
+        Invalid(At(weekly, i, 0, size: 1).MarketMetrics[BreadthHighAgeMinutes], "week-long baseline");
+      Near(At(weekly, 2016, 1, size: 1).MarketMetrics[BreadthHighAgeMinutes], 0, "week-long high");
+      Near(At(weekly, 2017, 1, size: 1).MarketMetrics[BreadthHighAgeMinutes], 5, "week-long tie");
       _passed++;
     }
     finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

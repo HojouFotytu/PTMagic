@@ -175,12 +175,13 @@ namespace Core.Helper
         var interval = MarketTrendTimeframe.SourceInterval(settings.MarketAnalyzer.CandleIntervalMinutes);
         foreach (var trend in settings.MarketAnalyzer.MarketTrends.Where(t => t != null))
         {
-          foreach (var metric in MarketTrendMetrics.ParseEnabled(trend).Where(BreadthExtremeHistory.IsMetric))
-          {
-            string reason = BreadthExtremeHistory.Incompatibility(trend, interval,
-              metric == MarketTrendMetrics.Top100BreadthLow24hAgeMinutes);
-            if (reason != null) warnings.Add("MarketTrend '" + trend.Name + "' / " + metric + " unavailable. " + reason);
-          }
+          if (!MarketTrendMetrics.ParseEnabled(trend).Any(BreadthExtremeHistory.IsMetric)) continue;
+          string reason = BreadthExtremeHistory.Incompatibility(trend, interval);
+          if (reason != null)
+            warnings.Add("MarketTrend '" + trend.Name + "' breadth extremes unavailable. " + reason);
+          else if (settings.MarketAnalyzer.IntervalMinutes > interval.TotalMinutes)
+            warnings.Add("MarketTrend '" + trend.Name + "' breadth extremes require each closed candle. " +
+              "IntervalMinutes exceeds CandleIntervalMinutes and can leave gaps in the history.");
         }
       }
       foreach (GlobalSetting setting in settings.GlobalSettings ?? new List<GlobalSetting>())

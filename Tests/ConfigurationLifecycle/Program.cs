@@ -198,9 +198,11 @@ internal static class Program
       Check("global breadth event triggers preserve zero, no event and unavailable states", () =>
       {
         using var fixture = new Fixture();
-        const string direction = MarketTrendMetrics.BreadthExtreme24hDirection;
-        const string age = MarketTrendMetrics.BreadthExtreme24hAgeMinutes;
-        var trend = new MarketTrend { Name = "B15", TrendMinutes = 15, Metrics = direction + "," + age };
+        const string direction = MarketTrendMetrics.BreadthExtremeDirection;
+        const string age = MarketTrendMetrics.BreadthExtremeAgeMinutes;
+        const string high = MarketTrendMetrics.BreadthHighAgeMinutes;
+        const string low = MarketTrendMetrics.BreadthLowAgeMinutes;
+        var trend = new MarketTrend { Name = "B15", TrendMinutes = 15, Metrics = String.Join(",", direction, age, high, low) };
         var settings = fixture.Configuration.AnalyzerSettings;
         settings.MarketAnalyzer.MarketTrends.Add(trend);
         var field = typeof(BinanceFuturesAnalyticsRuntime).GetField("_currentTrendAnalyses", BindingFlags.Static | BindingFlags.NonPublic);
@@ -210,19 +212,35 @@ internal static class Program
           var results = new Dictionary<string, FeatureValueSnapshot>();
           field.SetValue(null, new Dictionary<string, MarketTrendAnalysisSnapshot> {
             [trend.Name] = new MarketTrendAnalysisSnapshot { MarketTrendName = trend.Name, MarketMetrics = results } });
-          foreach (var pair in new[] { (-1, 0), (1, 115), (0, 120) })
+          foreach (var pair in new[] { (-1, 0), (1, 1445) })
           {
             results[direction] = new FeatureValueSnapshot { IsValid = true, Value = pair.Item1 };
             results[age] = new FeatureValueSnapshot { IsValid = true, Value = pair.Item2 };
             Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, direction, out var d, out _) && d == pair.Item1);
             Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, age, out var a, out _) && a == pair.Item2);
           }
-          Require(!MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, age, "Delta", out _, out _));
+          results[high] = new FeatureValueSnapshot { IsValid = true, Value = 1445 };
+          results[low] = new FeatureValueSnapshot { IsValid = true, Value = 1690 };
+          Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, high, out var h, out _) && h == 1445);
+          Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, low, out var l, out _) && l == 1690);
+          results[direction] = new FeatureValueSnapshot { IsValid = true, Value = 0 };
+          Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, direction, out var none, out _) && none == 0);
+          foreach (var metric in new[] { direction, age, high, low })
+            Require(!MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, metric, "Delta", out _, out _));
           results[age] = new FeatureValueSnapshot { InvalidReason = "incomplete" };
           Require(!MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, age, out _, out var error) && error.Contains("incomplete"));
           Require(MarketTrendMetricTriggerResolver.GetUnit(age) == " min" && MarketTrendMetricTriggerResolver.GetUnit(direction) == "");
           settings.MarketAnalyzer.CandleIntervalMinutes = 3;
-          Require(TriggerConfigurationValidator.GetMetricWarnings(settings).Any(s => s.Contains("5m source")));
+          settings.MarketAnalyzer.IntervalMinutes = 3;
+          trend.BreadthExtremeLookbackMinutes = 360;
+          Require(!TriggerConfigurationValidator.GetMetricWarnings(settings).Any(s => s.Contains("B15")));
+          trend.BreadthExtremeLookbackMinutes = 10;
+          Require(!MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, direction, out _, out var invalid)
+            && invalid.Contains("BreadthExtremeLookbackMinutes"));
+          Require(TriggerConfigurationValidator.GetMetricWarnings(settings).Any(s => s.Contains("B15") && s.Contains("BreadthExtremeLookbackMinutes")));
+          trend.BreadthExtremeLookbackMinutes = 360;
+          settings.MarketAnalyzer.IntervalMinutes = 5;
+          Require(TriggerConfigurationValidator.GetMetricWarnings(settings).Any(s => s.Contains("B15") && s.Contains("gaps")));
         }
         finally { field.SetValue(null, original); }
       });

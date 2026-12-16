@@ -2,7 +2,7 @@
 
 ## December 16, 2026 — Breadth levels and event ages
 
-`BreadthExtremeTests.cs` runs through the analytics engine with synthetic five-minute price endpoints and a temporary instance directory. It reopens the saved history between calculations. The fixtures check the exact 288-value comparison, both warm-ups, ties, new extremes, 60- and 120-minute expiry, repeated closes with and without conflicting decisions, ranking and coverage, a missing close, population changes, file damage, lock contention and three-minute source isolation. The test writes no bot settings.
+`BreadthExtremeTests.cs` uses synthetic closed 3m and 5m candles with the production population selector and analytics engine. It reopens a temporary history between calculations. Cases cover custom return periods, market caps, short and week-long lookbacks, the 288-reading boundary, independent uncapped ages, ties, repeated and conflicting closes, coverage, gaps, cache isolation, damage and locking. It writes no bot settings.
 
 Run with `dotnet run --project Tests/Phase1COhlcv/Phase1COhlcv.csproj --configuration Release`.
 

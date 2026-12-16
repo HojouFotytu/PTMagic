@@ -6,21 +6,17 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Core.Main.DataObjects.PTMagicData;
+using static Core.MarketAnalyzer.MarketData.MarketTrendMetrics;
 
 namespace Core.MarketAnalyzer.MarketData
 {
   /// <summary>
-  /// The first valid breadth at a closed 5m endpoint is the historical level.
-  /// Reconstructing past levels with today's turnover order changes Top-100 membership.
-  /// Only the live analysis path supplies a writer. Trigger evaluation never advances it.
+  /// One series per MarketTrend. The original breadth at each closed endpoint is
+  /// retained because later turnover rankings can change the selected markets.
+  /// The comparison window bounds the levels, never the ages of the events.
   /// </summary>
   public sealed class BreadthExtremeHistory
   {
-    public const int ReferenceCount = 288;
-    public const int IntervalMinutes = 5;
-    public const int ExtremeWindowMinutes = 120;
-    public const int LowWindowMinutes = 60;
-    private const long Step = IntervalMinutes * 60000L;
     private static readonly JsonSerializerOptions ReadOptions = new() { RespectRequiredConstructorParameters = true };
     private readonly string directory;
     private readonly string populationPolicy;
@@ -31,97 +27,138 @@ namespace Core.MarketAnalyzer.MarketData
       this.populationPolicy = populationPolicy;
     }
 
-    public static bool IsMetric(string metric) => metric is MarketTrendMetrics.BreadthExtreme24hDirection
-      or MarketTrendMetrics.BreadthExtreme24hAgeMinutes or MarketTrendMetrics.Top100BreadthLow24hAgeMinutes;
+    public static bool IsMetric(string metric) => metric is BreadthExtremeDirection
+      or BreadthExtremeAgeMinutes or BreadthLowAgeMinutes or BreadthHighAgeMinutes;
 
-    public static int RequiredReadings(bool top100) =>
-      ReferenceCount + (top100 ? LowWindowMinutes : ExtremeWindowMinutes) / IntervalMinutes;
-
-    public static string Incompatibility(MarketTrend trend, TimeSpan interval, bool top100)
+    public static string Incompatibility(MarketTrend trend, TimeSpan interval)
     {
-      int minutes = top100 ? 30 : 15;
-      if (interval != TimeSpan.FromMinutes(IntervalMinutes) || trend.TrendMinutes != minutes)
-        return "Requires a " + minutes + "m MarketTrend and 5m source candles. No interval substitution is made.";
-      if (top100 && trend.MaxMarkets > 0 && trend.MaxMarkets < 100)
-        return "Top-100 breadth requires MaxMarkets of 0 or at least 100.";
+      int lookback = trend.BreadthExtremeLookbackMinutes;
+      if (interval <= TimeSpan.Zero || interval.Ticks % TimeSpan.TicksPerMinute != 0 ||
+          !MarketTrendTimeframe.IsSupportedSource((int)interval.TotalMinutes))
+        return "Breadth extremes require a supported candle interval.";
+      if (lookback <= 0 || lookback % (int)interval.TotalMinutes != 0)
+        return "BreadthExtremeLookbackMinutes (" + lookback + ") must be a positive multiple of the " +
+          (int)interval.TotalMinutes + "m candle interval.";
       return null;
     }
 
-    // A conflicted event is unknown while in the event window. Its first level still
-    // belongs to the reference series for subsequent endpoints.
-    private sealed record Point(long Close, double Level, bool Conflict);
-    private sealed record Series(string Identity, List<Point> Points);
-    internal readonly record struct Reading(int Direction, int AgeMinutes, string Error)
+    private readonly record struct Point(long Close, double Level);
+    internal sealed record Event(long Close, bool Conflict);
+    private sealed record Series(string Identity, List<Point> Points, Event High, Event Low);
+
+    internal sealed record Reading(Event High, Event Low, string Error)
     {
-      public static Reading Unknown(string reason) => new Reading(0, 0, reason);
+      public static Reading Unknown(string reason) => new Reading(null, null, reason);
+
+      public FeatureValueSnapshot Feature(string metric, FeatureValueSnapshot breadth)
+      {
+        Event latest = (High?.Close ?? 0) > (Low?.Close ?? 0) ? High : Low;
+        Event selected = metric switch
+        {
+          BreadthHighAgeMinutes => High,
+          BreadthLowAgeMinutes => Low,
+          _ => latest
+        };
+        string reason = Error;
+        double? value = null;
+        if (reason == null)
+        {
+          if (selected?.Conflict == true)
+            reason = "Repeated calculations disagree on the breadth event at " +
+              DateTimeOffset.FromUnixTimeMilliseconds(selected.Close).ToString("O") + ".";
+          else if (metric == BreadthExtremeDirection)
+            value = latest == null ? 0 : latest == High ? 1 : -1;
+          else if (selected == null)
+          {
+            string kind = metric == BreadthHighAgeMinutes ? "high" : metric == BreadthLowAgeMinutes ? "low" : "extreme";
+            reason = "No strict breadth " + kind + " observed since the first complete comparison.";
+          }
+          else
+            value = (breadth.SourceDataTimestampUtc.Value.ToUnixTimeMilliseconds() - selected.Close) / 60000L;
+        }
+        return new FeatureValueSnapshot
+        {
+          Value = value, IsValid = value.HasValue, InvalidReason = reason ?? "",
+          CalculatedAtUtc = breadth.CalculatedAtUtc, SourceDataTimestampUtc = breadth.SourceDataTimestampUtc,
+          IsStale = breadth.IsStale, SampleCount = breadth.SampleCount,
+          EligibleSampleCount = breadth.EligibleSampleCount, CoveragePercent = breadth.CoveragePercent
+        };
+      }
     }
 
     private static string Digest(string value) =>
       Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    internal Reading Observe(MarketTrend trend, string exchange, string quote, bool top100,
+    internal Reading Observe(MarketTrend trend, string exchange, string quote, TimeSpan interval,
       DateTimeOffset endpoint, FeatureValueSnapshot breadth)
     {
-      if (breadth == null || !breadth.IsValid || breadth.IsStale || breadth.Value is not double value
-        || !double.IsFinite(value) || value < 0 || value > 100 || breadth.SourceDataTimestampUtc != endpoint)
-        return Reading.Unknown("No valid breadth at the closed 5m endpoint. " + breadth?.InvalidReason);
-      if (top100 && breadth.EligibleSampleCount != 100)
-        return Reading.Unknown("Fewer than 100 eligible markets for the Top-100 low.");
+      string incompatible = Incompatibility(trend, interval);
+      if (incompatible != null) return Reading.Unknown(incompatible);
+      if (!breadth.IsValid || breadth.IsStale || breadth.Value is not double value ||
+        !double.IsFinite(value) || value < 0 || value > 100 || breadth.SourceDataTimestampUtc != endpoint)
+        return Reading.Unknown("No valid breadth at the closed candle endpoint. " + breadth.InvalidReason);
 
-      string name = (trend.Name ?? "").Trim().ToUpperInvariant();
+      int minutes = (int)interval.TotalMinutes;
+      long step = minutes * 60000L;
+      long close = endpoint.ToUnixTimeMilliseconds();
+      int required = trend.BreadthExtremeLookbackMinutes / minutes + 1;
+      string name = (trend.Name ?? "").ToUpperInvariant();
       string identity = Digest(JsonSerializer.Serialize(new
       {
-        Version = 1, name, exchange, quote, top100, trend.TrendMinutes, trend.TrendCurrency,
-        trend.MaxMarkets, trend.AllowedMarkets, trend.IgnoredMarkets, populationPolicy
+        Version = 2, name, exchange, quote, minutes, trend.TrendMinutes, trend.BreadthExtremeLookbackMinutes,
+        trend.TrendCurrency, trend.MaxMarkets, trend.AllowedMarkets, trend.IgnoredMarkets, populationPolicy
       }));
-      long close = endpoint.ToUnixTimeMilliseconds();
-      int required = RequiredReadings(top100);
+
       try
       {
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, Digest(name) + (top100 ? "-top100" : "-breadth") + ".json");
+        string path = Path.Combine(directory, Digest(name) + "-" + minutes + "m.json");
         using var guard = File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        Series series = Load(path, identity, required, out bool damaged);
+        Series series = Load(path, identity, required, step, out bool damaged);
         var points = series.Points;
         if (points.Count > 0 && close < points[^1].Close)
           return Reading.Unknown("An older close cannot replace newer breadth history.");
 
         if (points.Count > 0 && close == points[^1].Close)
         {
-          int last = points.Count - 1;
-          if (last >= ReferenceCount && !points[last].Conflict &&
-            Classify(points, last, value, top100) != Classify(points, last, points[last].Level, top100))
+          if (points.Count == required && value != points[^1].Level)
           {
-            points[last] = points[last] with { Conflict = true };
-            Save(path, series);
+            // Preserve the first level. Only the side whose classification
+            // changed is uncertain until a subsequent confirmed event of that side.
+            int first = Classify(points, points[^1].Level);
+            int repeated = Classify(points, value);
+            if (first != repeated)
+            {
+              var conflict = new Event(close, true);
+              if (first == 1 || repeated == 1) series = series with { High = conflict };
+              if (first == -1 || repeated == -1) series = series with { Low = conflict };
+              Save(path, series);
+            }
           }
         }
         else
         {
-          // No carry-forward across a missing close. An incomplete analysis within
-          // a close may still be followed by the first valid reading for that close.
-          if (points.Count > 0 && close - points[^1].Close != Step) points.Clear();
+          // A missed close may hide either event. Never revive a pre-gap timestamp.
+          if (points.Count > 0 && close - points[^1].Close != step)
+          {
+            points.Clear();
+            series = series with { High = null, Low = null };
+          }
           if (points.Count == required) points.RemoveAt(0);
-          points.Add(new Point(close, value, false));
+          points.Add(new Point(close, value));
+          if (points.Count == required)
+          {
+            int direction = Classify(points, value);
+            if (direction > 0) series = series with { High = new Event(close, false) };
+            if (direction < 0) series = series with { Low = new Event(close, false) };
+          }
           Save(path, series);
         }
 
         if (points.Count < required)
           return Reading.Unknown((damaged ? "Invalid history discarded. " : "") +
-            "Consecutive closed 5m breadth readings: " + points.Count + "/" + required + ".");
-        for (int i = ReferenceCount; i < points.Count; i++)
-          if (points[i].Conflict)
-            return Reading.Unknown("Repeated calculations disagree on the breadth event at " +
-              DateTimeOffset.FromUnixTimeMilliseconds(points[i].Close).ToString("O") + ".");
-        for (int i = points.Count - 1; i >= ReferenceCount; i--)
-        {
-          int direction = Classify(points, i, points[i].Level, top100);
-          if (direction != 0)
-            return new Reading(direction, (points.Count - 1 - i) * IntervalMinutes, null);
-        }
-        // Capped ages make 0 a real fresh event. Only a complete, event-free
-        // window can return this cap. Unknowns never publish a numeric value.
-        return new Reading(0, top100 ? LowWindowMinutes : ExtremeWindowMinutes, null);
+            "Consecutive closed " + minutes + "m breadth readings: " + points.Count + "/" + required + ".");
+        return new Reading(series.High, series.Low, null);
       }
       catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
       {
@@ -129,11 +166,11 @@ namespace Core.MarketAnalyzer.MarketData
       }
     }
 
-    private static int Classify(List<Point> points, int index, double value, bool top100)
+    // The final slot is the current close. Ties with any preceding level do not qualify.
+    private static int Classify(List<Point> points, double value)
     {
-      bool high = !top100;
-      bool low = true;
-      for (int i = index - 1; i >= index - ReferenceCount && (high || low); i--)
+      bool high = true, low = true;
+      for (int i = points.Count - 2; i >= 0 && (high || low); i--)
       {
         high &= value > points[i].Level;
         low &= value < points[i].Level;
@@ -141,27 +178,33 @@ namespace Core.MarketAnalyzer.MarketData
       return high ? 1 : low ? -1 : 0;
     }
 
-    private static Series Load(string path, string identity, int limit, out bool damaged)
+    private static Series Load(string path, string identity, int limit, long step, out bool damaged)
     {
       damaged = false;
+      Series Empty() => new Series(identity, new List<Point>(), null, null);
+      bool Aligned(long at) => at > 0 && at % step == step - 1;
       try
       {
         using var stream = File.OpenRead(path);
-        if (stream.Length <= 65536)
+        // Scale the size guard with the configured history, including week-long windows.
+        if (stream.Length <= 1024L + 96L * limit)
         {
           Series series = JsonSerializer.Deserialize<Series>(stream, ReadOptions);
-          if (series?.Identity != identity) return new Series(identity, new List<Point>());
+          if (series?.Identity != identity) return Empty();
           var points = series.Points;
-          if (points != null && points.Count <= limit && points.All(p => p != null &&
-            p.Close > 0 && p.Close % Step == Step - 1 && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100)
-            && points.Zip(points.Skip(1), (a, b) => b.Close - a.Close).All(diff => diff == Step))
+          bool ValidEvent(Event e) => e == null || (points.Count == limit &&
+            Aligned(e.Close) && e.Close <= points[^1].Close);
+          if (points != null && points.Count > 0 && points.Count <= limit &&
+            points.All(p => Aligned(p.Close) && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100) &&
+            points.Zip(points.Skip(1), (a, b) => b.Close - a.Close).All(diff => diff == step) &&
+            ValidEvent(series.High) && ValidEvent(series.Low))
             return series;
         }
         damaged = true;
       }
       catch (FileNotFoundException) { }
       catch (JsonException) { damaged = true; }
-      return new Series(identity, new List<Point>());
+      return Empty();
     }
 
     private static void Save(string path, Series series)

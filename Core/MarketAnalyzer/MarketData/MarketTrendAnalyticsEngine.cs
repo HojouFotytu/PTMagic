@@ -52,10 +52,8 @@ namespace Core.MarketAnalyzer.MarketData
       bool medianReturnInAtr = Requested(MarketTrendMetrics.MedianReturnInATR);
       bool assetReturnInAtr = Requested(MarketTrendMetrics.ReturnInATR);
       bool relativeReturnInAtr = Requested(MarketTrendMetrics.RelativeStrengthInATR);
-      bool extreme = Requested(MarketTrendMetrics.BreadthExtreme24hDirection) ||
-        Requested(MarketTrendMetrics.BreadthExtreme24hAgeMinutes);
-      bool top100Low = Requested(MarketTrendMetrics.Top100BreadthLow24hAgeMinutes);
-      bool rankedBreadth = top100Low || Requested(MarketTrendMetrics.Top50Breadth) || Requested(MarketTrendMetrics.Top75Breadth)
+      bool extreme = enabledMetrics.Any(BreadthExtremeHistory.IsMetric);
+      bool rankedBreadth = Requested(MarketTrendMetrics.Top50Breadth) || Requested(MarketTrendMetrics.Top75Breadth)
         || Requested(MarketTrendMetrics.Top100Breadth);
       bool needsMeanPriceTrend = enabledMetrics.Contains(MarketTrendMetrics.PriceTrend, StringComparer.OrdinalIgnoreCase)
         || enabledMetrics.Contains(MarketTrendMetrics.MeanMedianSpread, StringComparer.OrdinalIgnoreCase)
@@ -151,39 +149,20 @@ namespace Core.MarketAnalyzer.MarketData
           calculatedAtUtc,
           marketTrend.TrendMinutes), globalReturns.Count, globalUniverse.Length, calculatedAtUtc);
       }
-      void PublishExtreme(FeatureValueSnapshot breadth, bool top100)
-      {
-        var endpoint = GetExpectedClosedCandleCloseTime(calculatedAtUtc, interval);
-        string error = BreadthExtremeHistory.Incompatibility(marketTrend, interval, top100);
-        var reading = error != null || breadthHistory == null
-          ? BreadthExtremeHistory.Reading.Unknown(error ?? "Requires recorded live breadth history.")
-          : breadthHistory.Observe(marketTrend, exchangeName, quote, top100, endpoint, breadth);
-        void Add(string metric, int value)
-        {
-          if (!Requested(metric)) return;
-          marketMetrics[metric] = new FeatureValueSnapshot
-          {
-            Value = reading.Error == null ? value : null, IsValid = reading.Error == null,
-            InvalidReason = reading.Error ?? "", CalculatedAtUtc = calculatedAtUtc,
-            SourceDataTimestampUtc = breadth.SourceDataTimestampUtc, IsStale = breadth.IsStale,
-            SampleCount = breadth.SampleCount, EligibleSampleCount = breadth.EligibleSampleCount,
-            CoveragePercent = breadth.CoveragePercent
-          };
-        }
-        if (top100) Add(MarketTrendMetrics.Top100BreadthLow24hAgeMinutes, reading.AgeMinutes);
-        else
-        {
-          Add(MarketTrendMetrics.BreadthExtreme24hDirection, reading.Direction);
-          Add(MarketTrendMetrics.BreadthExtreme24hAgeMinutes, reading.AgeMinutes);
-        }
-      }
       if (needsBreadth)
       {
         var breadth = MarketMetricCoverage.Apply(
           CalculateBreadth(globalReturns, calculatedAtUtc, marketTrend.TrendMinutes),
           globalReturns.Count, globalUniverse.Length, calculatedAtUtc);
         if (Requested(MarketTrendMetrics.Breadth)) marketMetrics[MarketTrendMetrics.Breadth] = breadth;
-        if (extreme) PublishExtreme(breadth, false);
+        if (extreme)
+        {
+          var reading = breadthHistory?.Observe(marketTrend, exchangeName, quote, interval,
+            GetExpectedClosedCandleCloseTime(calculatedAtUtc, interval), breadth)
+            ?? BreadthExtremeHistory.Reading.Unknown("Requires recorded live breadth history.");
+          foreach (string metric in enabledMetrics.Where(BreadthExtremeHistory.IsMetric))
+            marketMetrics[metric] = reading.Feature(metric, breadth);
+        }
       }
       if (rankedBreadth)
       {
@@ -191,14 +170,11 @@ namespace Core.MarketAnalyzer.MarketData
         // order and Delta reuses this raid's exact constituent order at its earlier endpoint.
         void PublishBreadth(string metric, int count)
         {
-          bool recordLow = count == 100 && top100Low;
-          if (!Requested(metric) && !recordLow) return;
+          if (!Requested(metric)) return;
           var cohort = globalUniverse.Take(count).ToArray();
           var valid = cohort.Select(symbol => returns[symbol]).Where(IsUsable).ToList();
-          var breadth = MarketMetricCoverage.Apply(
+          marketMetrics[metric] = MarketMetricCoverage.Apply(
             CalculateBreadth(valid, calculatedAtUtc, marketTrend.TrendMinutes), valid.Count, cohort.Length, calculatedAtUtc);
-          if (Requested(metric)) marketMetrics[metric] = breadth;
-          if (recordLow) PublishExtreme(breadth, true);
         }
         PublishBreadth(MarketTrendMetrics.Top50Breadth, 50);
         PublishBreadth(MarketTrendMetrics.Top75Breadth, 75);

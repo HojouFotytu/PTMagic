@@ -28,9 +28,10 @@ namespace Core.MarketAnalyzer.MarketData
     public const string RelativeStrengthInPriorATR = "RelativeStrengthInPriorATR";
     public const string VolumeExpansionBreadthChangePercentile = "VolumeExpansionBreadthChangePercentile";
     public const string BreadthChangePercentile = "BreadthChangePercentile";
-    public const string BreadthExtreme24hDirection = "BreadthExtreme24hDirection";
-    public const string BreadthExtreme24hAgeMinutes = "BreadthExtreme24hAgeMinutes";
-    public const string Top100BreadthLow24hAgeMinutes = "Top100BreadthLow24hAgeMinutes";
+    public const string BreadthExtremeDirection = "BreadthExtremeDirection";
+    public const string BreadthExtremeAgeMinutes = "BreadthExtremeAgeMinutes";
+    public const string BreadthLowAgeMinutes = "BreadthLowAgeMinutes";
+    public const string BreadthHighAgeMinutes = "BreadthHighAgeMinutes";
     public const string MedianCorrelationToBTCPercentile = "MedianCorrelationToBTCPercentile";
     public const string MedianCorrelationToBTCChangePercentile = "MedianCorrelationToBTCChangePercentile";
     public const string MedianPricePathEfficiencyPercentile = "MedianPricePathEfficiencyPercentile";
@@ -114,9 +115,10 @@ namespace Core.MarketAnalyzer.MarketData
         [RallyLeaderOverlapExcess] = MarketTrendMetricScope.Global,
         [VolumeExpansionBreadthChangePercentile] = MarketTrendMetricScope.Global,
         [BreadthChangePercentile] = MarketTrendMetricScope.Global,
-        [BreadthExtreme24hDirection] = MarketTrendMetricScope.Global,
-        [BreadthExtreme24hAgeMinutes] = MarketTrendMetricScope.Global,
-        [Top100BreadthLow24hAgeMinutes] = MarketTrendMetricScope.Global,
+        [BreadthExtremeDirection] = MarketTrendMetricScope.Global,
+        [BreadthExtremeAgeMinutes] = MarketTrendMetricScope.Global,
+        [BreadthLowAgeMinutes] = MarketTrendMetricScope.Global,
+        [BreadthHighAgeMinutes] = MarketTrendMetricScope.Global,
         [MedianCorrelationToBTCPercentile] = MarketTrendMetricScope.Global,
         [MedianCorrelationToBTCChangePercentile] = MarketTrendMetricScope.Global,
         [MedianPricePathEfficiencyPercentile] = MarketTrendMetricScope.Global,

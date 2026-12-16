@@ -61,15 +61,27 @@ internal static class Program
       {
         var page = new Monitor.Pages.MarketAnalyzerModel();
         FeatureValueSnapshot Value(double v) => new FeatureValueSnapshot { IsValid = true, Value = v };
-        const string direction = MarketTrendMetrics.BreadthExtreme24hDirection;
-        const string age = MarketTrendMetrics.BreadthExtreme24hAgeMinutes;
-        const string low = MarketTrendMetrics.Top100BreadthLow24hAgeMinutes;
+        const string direction = MarketTrendMetrics.BreadthExtremeDirection;
+        const string age = MarketTrendMetrics.BreadthExtremeAgeMinutes;
+        const string low = MarketTrendMetrics.BreadthLowAgeMinutes;
+        const string high = MarketTrendMetrics.BreadthHighAgeMinutes;
         Require(page.FormatMetric(direction, Value(1)) == "High" && page.FormatMetric(direction, Value(-1)) == "Low");
         Require(page.FormatMetric(direction, Value(0)) == "None" && page.FormatMetric(age, Value(0)) == "0 min");
-        Require(page.FormatMetric(age, Value(115)) == "115 min" && page.FormatMetric(age, Value(120)) == "None");
-        Require(page.FormatMetric(low, Value(55)) == "55 min" && page.FormatMetric(low, Value(60)) == "None");
+        Require(page.FormatMetric(age, Value(115)) == "115 min" && page.FormatMetric(age, Value(120)) == "120 min");
+        Require(page.FormatMetric(low, Value(55)) == "55 min" && page.FormatMetric(low, Value(60)) == "60 min");
+        Require(page.FormatMetric(high, Value(10085)) == "10085 min");
         Require(page.FormatMetric(low, new FeatureValueSnapshot()) == "--");
-        Require(page.GlobalMetricGroups.Any(group => group.Metrics.SequenceEqual(new[] { direction, age, low })));
+        Require(page.GlobalMetricGroups.Any(group => group.Metrics.SequenceEqual(new[] { direction, age, low, high })));
+      });
+      Check("MarketTrend editor saves a custom breadth lookback and preserves the default", () =>
+      {
+        Require(new MarketTrend().BreadthExtremeLookbackMinutes == 1440);
+        var source = Baseline();
+        var form = Form(source);
+        Set(form, "MarketAnalyzer_MarketTrend_" + Identity("SharedTrend") + "|BreadthExtremeLookbackMinutes", "10080");
+        var saved = AnalyzerSettingsForm.Apply(source, form);
+        Require(saved.MarketAnalyzer.MarketTrends.Single().BreadthExtremeLookbackMinutes == 10080);
+        Require(source.MarketAnalyzer.MarketTrends.Single().BreadthExtremeLookbackMinutes == 360);
       });
       Check("PT Data opens with seven days selected rather than all available history", () =>
       {
@@ -228,7 +240,7 @@ internal static class Program
       {
         var source = Baseline(); var form = Form(source);
         form.Remove(Global + "TriggersRendered"); form.Remove(Single + "OffTriggersRendered");
-        foreach (string key in form.Keys.Where(key => key.EndsWith("|CorrelationLookback") || key.EndsWith("|ATRPBreadthThreshold")).ToArray()) form.Remove(key);
+        foreach (string key in form.Keys.Where(key => key.EndsWith("|BreadthExtremeLookbackMinutes") || key.EndsWith("|CorrelationLookback") || key.EndsWith("|ATRPBreadthThreshold")).ToArray()) form.Remove(key);
         Equal(source, AnalyzerSettingsForm.Apply(source, form));
       });
       Check("checkbox false and true values are independent", () =>
@@ -341,7 +353,7 @@ internal static class Program
       {
         Name = "SharedTrend", TrendMinutes = 60,
         Metrics = "PriceTrend,Breadth,RelativeStrengthBTC,CorrelationToBTC,MeanCorrelationToBTC,MedianCorrelationToBTC",
-        CorrelationLookback = 37, ATRPBreadthThreshold = 0.12345678901234567,
+        CorrelationLookback = 37, BreadthExtremeLookbackMinutes = 360, ATRPBreadthThreshold = 0.12345678901234567,
         IgnoredMarkets = "TESTUSDT", DisplayGraph = false
       } }
     },
@@ -404,7 +416,7 @@ internal static class Program
     Fields(form, source.MarketAnalyzer, "MarketAnalyzer_", "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency", "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes");
     Set(form, "MarketAnalyzer_IncludedUnderlyingTypes", String.Join(", ", source.MarketAnalyzer.IncludedUnderlyingTypes));
     foreach (var trend in source.MarketAnalyzer.MarketTrends)
-      Fields(form, trend, "MarketAnalyzer_MarketTrend_" + Identity(trend.Name) + "|", "Name", "Platform", "TrendMinutes", "MaxMarkets", "TrendCurrency", "Metrics", "IgnoredMarkets", "AllowedMarkets", "TrendThreshold", "DisplayGraph", "DisplayOnMarketAnalyzerList", "ExcludeMainCurrency", "ATRPeriod", "VolumeExpansionLookback", "CorrelationLookback", "ATRPBreadthThreshold", "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "TopNVolumeCount");
+      Fields(form, trend, "MarketAnalyzer_MarketTrend_" + Identity(trend.Name) + "|", "Name", "Platform", "TrendMinutes", "MaxMarkets", "TrendCurrency", "Metrics", "IgnoredMarkets", "AllowedMarkets", "TrendThreshold", "DisplayGraph", "DisplayOnMarketAnalyzerList", "ExcludeMainCurrency", "ATRPeriod", "VolumeExpansionLookback", "CorrelationLookback", "BreadthExtremeLookbackMinutes", "ATRPBreadthThreshold", "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "TopNVolumeCount");
     foreach (var setting in source.GlobalSettings)
     {
       string identity = Identity(setting.SettingName); string parent = "MarketAnalyzer_GlobalSetting_" + identity + "|";
