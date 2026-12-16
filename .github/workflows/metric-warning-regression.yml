@@ -51,7 +51,7 @@ jobs:
       - name: Verify the VS Code folder build with spaces in the path
         shell: python
         run: |
-          import json, subprocess, tempfile
+          import json, shutil, subprocess, tempfile
           from pathlib import Path
 
           def build_task(path):
@@ -64,8 +64,8 @@ jobs:
           assert task["label"] == "VS build PTMagic" and task["type"] == "process"
           with tempfile.TemporaryDirectory() as parent:
               folder = Path(parent) / "PTMagic Github Clone" / "PTMagic"
-              folder.parent.mkdir()
-              folder.symlink_to(Path.cwd(), target_is_directory=True)
+              # Keep Git metadata for the build stamp and a single real path for NuGet.
+              shutil.copytree(Path.cwd(), folder)
               def expand(value):
                   return value.replace("${workspaceFolder}", str(folder))
               cwd = expand(task["options"]["cwd"])
