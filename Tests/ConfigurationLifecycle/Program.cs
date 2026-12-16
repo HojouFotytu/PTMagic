@@ -195,6 +195,37 @@ internal static class Program
         analyses["M15"] = new MarketTrendAnalysisSnapshot { MarketTrendName = "M15" };
         Require(captured.Single(x => x.MarketTrendName == "M15" && x.Metric == "PriceTrend").Value == 0.5);
       });
+      Check("global breadth event triggers preserve zero, no event and unavailable states", () =>
+      {
+        using var fixture = new Fixture();
+        const string direction = MarketTrendMetrics.BreadthExtreme24hDirection;
+        const string age = MarketTrendMetrics.BreadthExtreme24hAgeMinutes;
+        var trend = new MarketTrend { Name = "B15", TrendMinutes = 15, Metrics = direction + "," + age };
+        var settings = fixture.Configuration.AnalyzerSettings;
+        settings.MarketAnalyzer.MarketTrends.Add(trend);
+        var field = typeof(BinanceFuturesAnalyticsRuntime).GetField("_currentTrendAnalyses", BindingFlags.Static | BindingFlags.NonPublic);
+        object original = field.GetValue(null);
+        try
+        {
+          var results = new Dictionary<string, FeatureValueSnapshot>();
+          field.SetValue(null, new Dictionary<string, MarketTrendAnalysisSnapshot> {
+            [trend.Name] = new MarketTrendAnalysisSnapshot { MarketTrendName = trend.Name, MarketMetrics = results } });
+          foreach (var pair in new[] { (-1, 0), (1, 115), (0, 120) })
+          {
+            results[direction] = new FeatureValueSnapshot { IsValid = true, Value = pair.Item1 };
+            results[age] = new FeatureValueSnapshot { IsValid = true, Value = pair.Item2 };
+            Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, direction, out var d, out _) && d == pair.Item1);
+            Require(MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, age, out var a, out _) && a == pair.Item2);
+          }
+          Require(!MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, age, "Delta", out _, out _));
+          results[age] = new FeatureValueSnapshot { InvalidReason = "incomplete" };
+          Require(!MarketTrendMetricTriggerResolver.TryResolveGlobal(fixture.Configuration, trend, age, out _, out var error) && error.Contains("incomplete"));
+          Require(MarketTrendMetricTriggerResolver.GetUnit(age) == " min" && MarketTrendMetricTriggerResolver.GetUnit(direction) == "");
+          settings.MarketAnalyzer.CandleIntervalMinutes = 3;
+          Require(TriggerConfigurationValidator.GetMetricWarnings(settings).Any(s => s.Contains("5m source")));
+        }
+        finally { field.SetValue(null, original); }
+      });
       Check("global Delta trigger selects historical change, not current absolute value", () =>
       {
         using var fixture = new Fixture();

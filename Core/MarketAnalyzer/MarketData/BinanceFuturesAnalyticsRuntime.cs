@@ -588,6 +588,7 @@ namespace Core.MarketAnalyzer.MarketData
         systemConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
       IEnumerable<MarketTrend> configuredTrends = systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.MarketTrends
         ?? Enumerable.Empty<MarketTrend>();
+      BreadthExtremeHistory breadthHistory = null;
 
       foreach (MarketTrend marketTrend in configuredTrends)
       {
@@ -633,6 +634,19 @@ namespace Core.MarketAnalyzer.MarketData
 
         IReadOnlyCollection<string> deltaMetrics = MarketTrendDeltaSelection.Select(
           marketTrend, systemConfiguration.AnalyzerSettings);
+        if (breadthHistory == null && enabledMetrics.Any(BreadthExtremeHistory.IsMetric))
+        {
+          var settings = systemConfiguration.AnalyzerSettings.MarketAnalyzer;
+          // Preserve comparable observations across unrelated edits and turnover reordering.
+          var policy = System.Text.Json.JsonSerializer.Serialize(new
+          {
+            settings.ExcludeMainCurrency, settings.UseProfitTrailerEnabledPairs,
+            settings.UseProfitTrailerAllowedUnderlyingTypes, settings.IncludedUnderlyingTypes,
+            FilteredSymbols = settings.UseProfitTrailerEnabledPairs ? universe.Symbols : null
+          });
+          breadthHistory = new BreadthExtremeHistory(
+            Path.Combine(Environment.CurrentDirectory, "_data", "BreadthHistory"), policy);
+        }
         MarketTrendAnalysisSnapshot analysis = MarketTrendAnalyticsEngine.Calculate(
           marketTrend,
           globalSymbols,
@@ -644,7 +658,7 @@ namespace Core.MarketAnalyzer.MarketData
           "BTC" + universe.MainMarket,
           systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.StoreDataMaxHours ?? 0,
           systemConfiguration.GeneralSettings?.Application?.Exchange ?? "BinanceFutures",
-          FundingDataServiceInstance, deltaMetrics);
+          FundingDataServiceInstance, deltaMetrics, breadthHistory: breadthHistory);
         analyses[marketTrend.Name] = analysis;
         if (deltaMetrics.Count > 0)
         {

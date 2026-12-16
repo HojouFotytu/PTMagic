@@ -6,7 +6,7 @@ using Newtonsoft.Json.Linq;
 using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
 
-internal static class Program
+internal static partial class Program
 {
   private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
   private static readonly DateTimeOffset Start = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
@@ -46,6 +46,7 @@ internal static class Program
       TestCurrentLegAndCandidateBreadth();
       TestMedianReturnInPriorATR();
       TestContextualRisk();
+      TestBreadthExtremes();
       TestMarketTrendDelta();
       TestMarketTrendDeltaCoverageAndTime();
       Console.WriteLine("Phase 1C OHLCV metric tests passed: " + _passed + ".");

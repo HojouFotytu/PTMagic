@@ -170,6 +170,19 @@ namespace Core.Helper
       List<string> warnings = new List<string>();
       if (settings?.MarketAnalyzer?.MarketTrends == null) return warnings;
       warnings.AddRange(MarketTrendTimeframe.GetIssues(settings).Select(issue => issue.Message));
+      if (MarketTrendTimeframe.IsSupportedSource(settings.MarketAnalyzer.CandleIntervalMinutes))
+      {
+        var interval = MarketTrendTimeframe.SourceInterval(settings.MarketAnalyzer.CandleIntervalMinutes);
+        foreach (var trend in settings.MarketAnalyzer.MarketTrends.Where(t => t != null))
+        {
+          foreach (var metric in MarketTrendMetrics.ParseEnabled(trend).Where(BreadthExtremeHistory.IsMetric))
+          {
+            string reason = BreadthExtremeHistory.Incompatibility(trend, interval,
+              metric == MarketTrendMetrics.Top100BreadthLow24hAgeMinutes);
+            if (reason != null) warnings.Add("MarketTrend '" + trend.Name + "' / " + metric + " unavailable. " + reason);
+          }
+        }
+      }
       foreach (GlobalSetting setting in settings.GlobalSettings ?? new List<GlobalSetting>())
       {
         if (setting == null) continue;

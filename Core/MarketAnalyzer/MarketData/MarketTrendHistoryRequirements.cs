@@ -92,6 +92,14 @@ namespace Core.MarketAnalyzer.MarketData
           basis = "A common cohort with contiguous source closes throughout the rolling TrendMinutes window. "
             + "At least 90% coverage; the same assets and closed endpoints define the originating excursion and response.";
         }
+        else if (BreadthExtremeHistory.IsMetric(metric))
+        {
+          bool top100 = metric == MarketTrendMetrics.Top100BreadthLow24hAgeMinutes;
+          basis = BreadthExtremeHistory.Incompatibility(trend, sourceInterval, top100) ??
+            "One rolling return and its reference close per market. Separately retains " +
+            BreadthExtremeHistory.RequiredReadings(top100) + " consecutive 5m " +
+            (top100 ? "Top-100 " : "") + "breadth readings locally, including 288 preceding levels per comparison.";
+        }
         else if (metric == MarketTrendMetrics.Top50Breadth || metric == MarketTrendMetrics.Top75Breadth ||
           metric == MarketTrendMetrics.Top100Breadth)
         {

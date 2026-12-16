@@ -1,5 +1,21 @@
 # PTMagic 2.10 — Cumulative release changes
 
+## December 16, 2026 — Closed five-minute breadth extremes
+
+Three optional Global metrics use the existing Binance candle feed. They measure breadth levels, independently of `BreadthChangePercentile`. Enable a metric by name in the appropriate Exchange MarketTrend's `Metrics` list. It computes its own breadth dependency. No preset, trigger, trading rule or default selection changes with this release.
+
+| Metric | Trend | Current value |
+| --- | --- | --- |
+| `BreadthExtreme24hDirection` | 15 minutes | +1 for the newest high, −1 for the newest low, 0 for neither in the past 120 minutes |
+| `BreadthExtreme24hAgeMinutes` | 15 minutes | 0 through 115 in five-minute steps, capped at 120 for no recent extreme |
+| `Top100BreadthLow24hAgeMinutes` | 30 minutes | 0 through 55 in five-minute steps, capped at 60 for no recent low. A later high preserves the low. |
+
+Use direct values in triggers. Delta is unavailable for these event readings. Zero minutes means the event happened at the latest closed candle. The Monitor shows High, Low or None for direction, minutes or None for age, and `--` with a reason when unavailable. A missing value never receives a numeric code.
+
+At each closed five-minute endpoint the Analyzer compares the unrounded percentage of positive returns with the preceding 288 valid levels. Only a strict high or low qualifies. Ties leave the age unchanged. The 15-minute series uses the trend's eligible population. The 30-minute series selects the first 100 eligible markets by 24-hour turnover before validating returns. It needs 100 eligible markets. The usual 90% return coverage applies to each reading. A three-minute candle source leaves these metrics unavailable without changing other valid metrics or fetching another interval.
+
+The Analyzer stores the first complete level per close in `_data/BreadthHistory` before Global selection. A repeated calculation that changes event classification makes that comparison unavailable throughout its event window. The original level remains the reference for later closes. A valid restart resumes from the saved close. A missed close, a changed series definition or unreadable history requires a new continuous series. The 15-minute and Top-100 series need 312 and 300 consecutive readings respectively, about 26 and 25 hours from a cold start. No extra exchange calls, decision-log replay or reconstruction with today's rankings is needed. Only selected series are recorded.
+
 ## December 8 — Selectable normalized OHLCV resolution
 
 MarketAnalyzer.CandleIntervalMinutes accepts 3 or 5, defaulting to 5 when omitted. Raid frequency and historical retention hours remain independent. Only the selected interval is acquired; interval-keyed disk caches remain separate and inactive caches are not updated. Switching releases old memory series and restores/backfills the selected cache. Exchange MarketTrends with nonpositive or nondivisible durations are unavailable, never rounded. Existing three-valued trigger expressions and FAILSAFE policies govern dependent settings. Invalid source choices remain configuration errors; Monitor shows affected trends/settings and suggested compatible durations. No strategy thresholds or configured trend durations are changed.

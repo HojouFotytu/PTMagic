@@ -1,5 +1,11 @@
 # Phase 1C OHLCV metrics deterministic tests
 
+## December 16, 2026 — Breadth levels and event ages
+
+`BreadthExtremeTests.cs` runs through the analytics engine with synthetic five-minute price endpoints and a temporary instance directory. It reopens the saved history between calculations. The fixtures check the exact 288-value comparison, both warm-ups, ties, new extremes, 60- and 120-minute expiry, repeated closes with and without conflicting decisions, ranking and coverage, a missing close, population changes, file damage, lock contention and three-minute source isolation. The test writes no bot settings.
+
+Run with `dotnet run --project Tests/Phase1COhlcv/Phase1COhlcv.csproj --configuration Release`.
+
 ## November 25, 2026 — market legs, liquid breadth and ATR-normalized returns
 
 The deterministic fixture exercises both the drawdown/recovery and rally/retracement directions. It checks a 50% price recovery, two returning participants per three original participants, complete versus zero leader overlap, a fresh extreme, an absent originating decline, coverage loss and a new excursion after a full recovery. The price path uses a common basket of equal initial investments throughout the rolling horizon. Each comparison uses the same starting, turning and ending closes. The strongest directional quarter on each leg includes ties at its cutoff.

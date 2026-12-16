@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Core.Helper;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
+using Core.MarketAnalyzer.MarketData;
 using Monitor.Configuration;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -55,6 +56,20 @@ internal static class Program
           Require(ticker.IsAnalyzerRunning() == null && File.Exists(lockPath));
         }
         finally { Directory.Delete(root, true); }
+      });
+      Check("Market Analyzer distinguishes fresh, absent and unavailable breadth events", () =>
+      {
+        var page = new Monitor.Pages.MarketAnalyzerModel();
+        FeatureValueSnapshot Value(double v) => new FeatureValueSnapshot { IsValid = true, Value = v };
+        const string direction = MarketTrendMetrics.BreadthExtreme24hDirection;
+        const string age = MarketTrendMetrics.BreadthExtreme24hAgeMinutes;
+        const string low = MarketTrendMetrics.Top100BreadthLow24hAgeMinutes;
+        Require(page.FormatMetric(direction, Value(1)) == "High" && page.FormatMetric(direction, Value(-1)) == "Low");
+        Require(page.FormatMetric(direction, Value(0)) == "None" && page.FormatMetric(age, Value(0)) == "0 min");
+        Require(page.FormatMetric(age, Value(115)) == "115 min" && page.FormatMetric(age, Value(120)) == "None");
+        Require(page.FormatMetric(low, Value(55)) == "55 min" && page.FormatMetric(low, Value(60)) == "None");
+        Require(page.FormatMetric(low, new FeatureValueSnapshot()) == "--");
+        Require(page.GlobalMetricGroups.Any(group => group.Metrics.SequenceEqual(new[] { direction, age, low })));
       });
       Check("PT Data opens with seven days selected rather than all available history", () =>
       {

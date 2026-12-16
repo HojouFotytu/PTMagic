@@ -1,5 +1,9 @@
 # Funding-only adaptive acquisition checks
 
+## December 16, 2026 — Local breadth history
+
+The registry now contains 93 names, 70 global-capable and 23 asset-only. The three new Global values share the two existing breadth calculations. The acquisition contract is unchanged.
+
 ## December 9, 2026 — Current catalogue and selectable OHLCV regression
 
 The existing application registry contains **90 registered metric names (67 global-capable, 23 asset-only)**. The previous hardcoded 45-name assertion stopped the December 9 CI run before acquisition tests. Align the test's exact counts with the existing registry; no application metrics or scope rules are changed. The harness also verifies the shared 3m/5m Futures pagination and request-weight contract. **December 9 verification:** 9/9 focused groups PASS in [GitHub Actions run #40](https://github.com/HojouFotytu/PTMagic/actions/runs/48231275493) at `f5eff7daafd70b1006d6d2d6de52e8164c821793`. The 90 registered names include derived, aggregated, and relative variants; the count does not imply 90 independent measurements. Live provider/runtime acceptance remains separate.

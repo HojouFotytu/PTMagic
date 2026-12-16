@@ -55,7 +55,9 @@ namespace Core.MarketAnalyzer.MarketData
       // Match the existing explicit-Metrics / omitted-PriceTrend contract.
       var enabled = new HashSet<string>(
         MarketTrendMetricSelection.Select(trend, settings), StringComparer.OrdinalIgnoreCase);
-      return requested.Where(metric => MarketTrendMetrics.IsKnown(metric) && enabled.Contains(metric))
+      // A recalculation with today's population cannot reproduce recorded breadth events.
+      return requested.Where(metric => MarketTrendMetrics.IsKnown(metric) && enabled.Contains(metric)
+          && !BreadthExtremeHistory.IsMetric(metric))
         .OrderBy(metric => metric, StringComparer.OrdinalIgnoreCase).ToArray();
     }
   }
