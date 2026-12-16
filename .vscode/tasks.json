@@ -7,8 +7,11 @@
             "type": "process",
             "args": [
                 "build",
-                "PTMagic"
+                "${workspaceFolder}/PTMagic.sln"
             ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -104,13 +107,6 @@
                 "focus": true
             },
             "problemMatcher": "$msCompile"
-        },
-        {
-            "type": "dotnet",
-            "task": "build",
-            "group": "build",
-            "problemMatcher": [],
-            "label": "dotnet: build"
         }
     ]
 }

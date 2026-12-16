@@ -1,8 +1,10 @@
 # PTMagic 2.10 — Cumulative release changes
 
-## December 16, 2026 — Test project builds
+## December 16, 2026 — VS Code and test project builds
 
-Monitor settings tests use the referenced Monitor assembly directly, eliminating duplicate configuration types. The OHLCV, PriceTrend migration and SMS summary tests now handle nullable inputs and missing results explicitly. Build `PTMagic.sln` to compile Core, PTMagic and Monitor independently of any other repositories open in the editor.
+In a multi-root VS Code workspace, keep the folder containing `PTMagic.sln` as a workspace folder. In **Run Build Task**, choose **VS build PTMagic** for that folder. This default task explicitly builds Core, PTMagic and Monitor from that solution. The C# extension may also offer `dotnet: build`, which follows the solution currently loaded in the editor.
+
+Monitor settings tests use the referenced Monitor assembly directly, eliminating duplicate configuration types. The OHLCV, PriceTrend migration and SMS summary tests now handle nullable inputs and missing results explicitly.
 
 ## December 16, 2026 — Analysis watchdog
 

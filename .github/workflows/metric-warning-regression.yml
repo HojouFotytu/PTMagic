@@ -3,6 +3,9 @@ on:
   push:
     branches: [phase1/market-data-foundation]
     paths:
+      - '.vscode/tasks.json'
+      - '_Development/DevSettings/.vscode/tasks.json'
+      - 'PTMagic.sln'
       - 'Core/MarketAnalyzer/BinanceFuturesMarketUniverse.cs'
       - 'Core/MarketAnalyzer/MarketData/**'
       - 'Core/DataObjects/PTMagicData.cs'
@@ -45,6 +48,30 @@ jobs:
           # the checked-in distribution defaults in this isolated CI checkout.
           cp PTMagic/_defaults/_default_settings_PT_2.x/settings.general.json PTMagic/settings.general.json
           cp PTMagic/_defaults/_default_settings_PT_2.x/settings.analyzer.json PTMagic/settings.analyzer.json
+      - name: Verify the VS Code folder build with spaces in the path
+        shell: python
+        run: |
+          import json, subprocess, tempfile
+          from pathlib import Path
+
+          def build_task(path):
+              tasks = json.loads(Path(path).read_text())["tasks"]
+              task, = [t for t in tasks if t.get("group") == {"kind": "build", "isDefault": True}]
+              return task
+
+          task = build_task(".vscode/tasks.json")
+          assert task == build_task("_Development/DevSettings/.vscode/tasks.json")
+          assert task["label"] == "VS build PTMagic" and task["type"] == "process"
+          with tempfile.TemporaryDirectory() as parent:
+              folder = Path(parent) / "PTMagic Github Clone" / "PTMagic"
+              folder.parent.mkdir()
+              folder.symlink_to(Path.cwd(), target_is_directory=True)
+              def expand(value):
+                  return value.replace("${workspaceFolder}", str(folder))
+              cwd = expand(task["options"]["cwd"])
+              command = [task["command"], *map(expand, task["args"])]
+              assert cwd == str(folder) and command == ["dotnet", "build", str(folder / "PTMagic.sln")]
+              subprocess.run(command, cwd=cwd, check=True)
       - name: Build full PTMagic solution
         run: dotnet build PTMagic.sln --configuration Release
       - name: Run metric-warning regression (including new listings)
