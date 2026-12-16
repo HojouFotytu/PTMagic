@@ -76,8 +76,8 @@ internal static class Program
   }
 
   private static MarketTrendAnalysisSnapshot Calc(MarketTrend trend, MarketDataStore store,
-    string[] global = null, string[] assets = null,
-    IReadOnlyCollection<string> selected = null, string benchmark = "BTCUSDT")
+    string[]? global = null, string[]? assets = null,
+    IReadOnlyCollection<string>? selected = null, string benchmark = "BTCUSDT")
   {
     global ??= new[] { "BTCUSDT", "ETHUSDT" };
     assets ??= global;
@@ -224,9 +224,7 @@ internal static class Program
     Near(analysis.MarketMetrics["MedianPriceTrend"], 15, "threshold cannot exclude median asset");
     Near(analysis.MarketMetrics["Breadth"], 100, "threshold cannot exclude breadth asset");
     Near(analysis.MarketMetrics["MeanMedianSpread"], 0, "spread uses full population");
-    Assert(analysis.MarketMetrics["Dispersion"].Value.HasValue &&
-      Math.Abs(analysis.MarketMetrics["Dispersion"].Value.Value - 5) < 1e-7,
-      "Dispersion must retain returns excluded from PriceTrend average.");
+    Near(analysis.MarketMetrics["Dispersion"], 5, "Dispersion retains returns excluded from PriceTrend average");
     Assert(analysis.GlobalSymbols.Count == 2 && analysis.ValidGlobalReturnCount == 2,
       "Threshold must not remove symbols from the shared eligible population.");
     passed++;
@@ -364,10 +362,10 @@ internal static class Program
 
   private static void Near(FeatureValueSnapshot actual, double expected, string label)
   {
-    Assert(actual != null && actual.IsValid && !actual.IsStale && actual.Value.HasValue,
-      label + " unavailable: " + actual?.InvalidReason);
-    Assert(Math.Abs(actual.Value.Value - expected) < 1e-7,
-      label + ": expected " + expected + ", got " + actual.Value.Value);
+    if (actual == null || !actual.IsValid || actual.IsStale || actual.Value is not double value)
+      throw new InvalidOperationException(label + " unavailable: " + actual?.InvalidReason);
+    Assert(Math.Abs(value - expected) < 1e-7,
+      label + ": expected " + expected + ", got " + value);
   }
   private static void Assert(bool ok, string reason)
   {

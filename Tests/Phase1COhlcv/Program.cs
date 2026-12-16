@@ -539,7 +539,7 @@ internal static partial class Program
     var calculate = typeof(TakerFlowFeatureEngine).GetMethod(
       "CalculateRatio", BindingFlags.NonPublic | BindingFlags.Static)
       ?? throw new InvalidOperationException("Private taker calculation not found.");
-    object[] arguments = { snapshot, 10, now, false, null, null };
+    object?[] arguments = { snapshot, 10, now, false, null, null };
     var invalidBuy = (FeatureValueSnapshot)(calculate.Invoke(null, arguments)
       ?? throw new InvalidOperationException("No taker result."));
     Invalid(invalidBuy, "Invalid numeric taker-buy volume");
@@ -1262,7 +1262,8 @@ internal static partial class Program
     Near(delta.AssetMetrics[names[0]][MarketTrendMetrics.PriceTrend].Delta, expected,
       "Delta asset PriceTrend uses the same source reference");
     Near(delta.MarketMetrics[MarketTrendMetrics.MedianPricePathEfficiency].Delta,
-      delta.AssetMetrics[names[0]][MarketTrendMetrics.PricePathEfficiency].Delta.Value.Value,
+      delta.AssetMetrics[names[0]][MarketTrendMetrics.PricePathEfficiency].Delta.Value
+        ?? throw new InvalidOperationException("Single-asset efficiency delta is unavailable."),
       "Global median and asset efficiency of single eligible asset agree");
     Assert(delta.PreviousAsOfUtc == at.AddMinutes(-20),
       "Previous observation time comes from TrendMinutes, not a new user field");

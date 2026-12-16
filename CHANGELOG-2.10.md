@@ -1,5 +1,9 @@
 # PTMagic 2.10 — Cumulative release changes
 
+## December 16, 2026 — Test project builds
+
+Monitor settings tests use the referenced Monitor assembly directly, eliminating duplicate configuration types. The OHLCV, PriceTrend migration and SMS summary tests now handle nullable inputs and missing results explicitly. Build `PTMagic.sln` to compile Core, PTMagic and Monitor independently of any other repositories open in the editor.
+
 ## December 16, 2026 — Analysis watchdog
 
 The watchdog logs overdue or failed raids and leaves the last acknowledged ProfitTrailer configuration in place. A warning cannot switch the Global, clear SMS, or bypass flood protection. The next fresh raid can still recover immediately from an acknowledged `IncompleteData` configuration. Removing obsolete watchdog counters and their unused flag resolves compiler warning CS0649. The warning schedule, FAILSAFE policy and trading settings are unchanged.

@@ -21,6 +21,9 @@ on:
       - 'Core/MarketAnalyzer/MarketData/MarketTrendHistoryRequirements.cs'
       - 'Core/Main/PTMagic.cs'
       - 'Tests/Phase1MetricWarnings/**'
+      - 'Tests/Phase1COhlcv/**'
+      - 'Tests/Phase1SmsSummaryIsolation/**'
+      - 'Tests/ConfigurationLifecycle/**'
       - '.github/workflows/metric-warning-regression.yml'
   workflow_dispatch:
 permissions:
@@ -48,6 +51,8 @@ jobs:
         run: dotnet run --project Tests/Phase1MetricWarnings/Phase1MetricWarnings.csproj --configuration Release
       - name: Run Phase 1C source-validity regression
         run: dotnet run --project Tests/Phase1COhlcv/Phase1COhlcv.csproj --configuration Release
+      - name: Run SMS trigger summary isolation regression
+        run: dotnet run --project Tests/Phase1SmsSummaryIsolation/Phase1SmsSummaryIsolation.csproj --configuration Release
       - name: Run configuration decision and delivery lifecycle regression
         run: dotnet run --project Tests/ConfigurationLifecycle/ConfigurationLifecycle.csproj --configuration Release
 

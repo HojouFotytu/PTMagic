@@ -110,8 +110,9 @@ internal static class Program
       RelevantTriggers = new Dictionary<int, double> { [0] = 1.9 }
     };
     string json = JsonConvert.SerializeObject(new[] { firstSnapshot, secondSnapshot });
-    TriggerSnapshot[] roundTrip = JsonConvert.DeserializeObject<TriggerSnapshot[]>(json);
-    Check(roundTrip != null && roundTrip.Length == 2,
+    var roundTrip = JsonConvert.DeserializeObject<TriggerSnapshot[]>(json)
+      ?? throw new InvalidOperationException("SMS snapshot deserialization returned null.");
+    Check(roundTrip.Length == 2,
       "Both SMS snapshots must persist into JSON");
     Check(roundTrip[0].MatchedTriggersContent.SequenceEqual(first)
       && roundTrip[1].MatchedTriggersContent.SequenceEqual(second)
