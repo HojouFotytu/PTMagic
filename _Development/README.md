@@ -1,19 +1,42 @@
-# Instructions for developing PT Magic
+# Developing PTMagic 2.10
 
-For PTMagic 2.10, start with the [17 December 2026 development handoff](handoffs/2026-12-17-ptm210-development.md). It covers shared Binance request limits, Analyzer timing, trigger logic and proposed metrics.
+Use the **.NET 10 SDK** on `phase1/market-data-foundation`. Run these PowerShell commands from the repository root. The solution builds Core, PTMagic and Monitor together.
 
-These are some instructions on how to start developing for PT Magic.
-The tools listed below (VS Code and its extensions) are only recommendations. Of course you may use any other suitable tool to develop .NET Core projects with.
-However, you should be carefull to not mess up your files when you commit using a different tool as most tools add some user specific files to the workspace and we do not want to have those in our repository.
+## Build and test offline
 
-## Setup your environment
-1. Download and install Visual Studio Code for your platform from https://code.visualstudio.com/
-2. Install the VS Code extension C# (OmniSharp)
-3. Install .NET Core from https://www.microsoft.com/net/download/
+The build copies two local settings files into its output. This example supplies distribution defaults only when a file is missing and preserves existing settings.
 
-## Setup PT Magic for development
-1. Copy settings.analyzer.json and settings.general.json from /_Development/DevSettings to /PTMagic
-2. Setup a Profit Trailer instance for development (for example in _Development/LocalProfitTrailer)
-3. Adjust the necessary values in settings.general.json to your needs
-4. Copy appsettings.json from /_Development/DevSettings/Monitor to /PTMagic/Monitor
-5. In the appsettings.json file, set the value for PTMagicBasePath development /PTMagic path 
+```powershell
+$ErrorActionPreference = 'Stop'
+$defaults = 'PTMagic/_defaults/_default_settings_PT_2.x'
+foreach ($file in 'settings.general.json', 'settings.analyzer.json') {
+    if (-not (Test-Path -LiteralPath "PTMagic/$file")) {
+        Copy-Item -LiteralPath "$defaults/$file" -Destination "PTMagic/$file"
+    }
+}
+
+dotnet build PTMagic.sln --configuration Release
+if ($LASTEXITCODE -ne 0) { throw 'Solution build failed' }
+
+dotnet run --project Tests/ConfigurationLifecycle/ConfigurationLifecycle.csproj --configuration Release
+if ($LASTEXITCODE -ne 0) { throw 'Configuration lifecycle checks failed' }
+```
+
+The test projects are console applications. Use the same `dotnet run` command with the project for your change.
+
+| Area | Test project |
+|---|---|
+| Candle data and metrics | [Phase1COhlcv](../Tests/Phase1COhlcv/Phase1COhlcv.csproj) |
+| Binance quotas and cooldowns | [Phase2AdaptiveAcquisition](../Tests/Phase2AdaptiveAcquisition/Phase2AdaptiveAcquisition.csproj) |
+| Trigger expressions | [Phase1TriggerLogic](../Tests/Phase1TriggerLogic/Phase1TriggerLogic.csproj) |
+| Monitor settings | [MonitorSettingsRoundTrip](../Tests/MonitorSettingsRoundTrip/MonitorSettingsRoundTrip.csproj) |
+
+See the [regression workflow](../.github/workflows/metric-warning-regression.yml) for the remaining checks. On Windows, if the build reports a locked `Core.dll`, stop the local process using that output directory and rebuild.
+
+## Check a running instance
+
+Use a separate development instance. Configure ProfitTrailer in `PTMagic/settings.general.json` and keep `GeneralSettings.Application.TestMode` enabled. It simulates configuration delivery and global sell-only commands. **Exchange requests still count toward Binance limits.**
+
+For Monitor, copy [the template](DevSettings/Monitor/appsettings.json) to `Monitor/appsettings.json` if missing. Set `PTMagicBasePath` to the instance directory containing both settings files and `_data`. Keep credentials, settings and runtime data local.
+
+[Architecture](ARCHITECTURE.md) · [Contribution rules](../CONTRIBUTING.md)

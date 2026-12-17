@@ -1,9 +1,15 @@
 # Profit Trailer Magic
 
-[Visit the wiki](https://github.com/PTMagicians/PT-Magic/wiki) to learn about this project.
+PTMagic analyzes exchange data, selects a Global setting and applies per-market overrides. ProfitTrailer receives the resulting configuration. The Monitor shows the analysis and delivery status.
 
-[Go here](https://github.com/PTMagicians/PTMagic/releases) to download the latest version.
+[Wiki](https://github.com/PTMagicians/PT-Magic/wiki) · [Releases](https://github.com/PTMagicians/PTMagic/releases)
 
 ## PTMagic 2.10 development
 
-[Read the cumulative 2.10 release changes](CHANGELOG-2.10.md) for the implemented behavior, settings, compatibility notes and validation evidence. Keep this record with 2.10 pull requests and merges. See the [17 December 2026 development handoff](_Development/handoffs/2026-12-17-ptm210-development.md) for proposed priorities, implementation effort and acceptance tests.
+- [Developer guide](_Development/README.md) · Build the solution and run offline checks.
+- [Architecture](_Development/ARCHITECTURE.md) · Trace a decision from market data to ProfitTrailer.
+- [Changelog](CHANGELOG-2.10.md) · Review implemented changes and compatibility notes.
+- [December 17 handoff](_Development/handoffs/2026-12-17-ptm210-development.md) · See proposed priorities and acceptance tests.
+- [Project history](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs) · Look up earlier roadmaps, decisions and handoffs.
+
+See [Contributing](CONTRIBUTING.md) before opening a pull request.

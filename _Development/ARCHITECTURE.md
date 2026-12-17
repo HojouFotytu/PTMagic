@@ -1,0 +1,20 @@
+# PTMagic 2.10 architecture
+
+[PTMagic](../PTMagic/Program.cs) starts the Analyzer. [Core](../Core/Main/PTMagic.cs) owns the analysis cycle, called a raid. [Monitor](../Monitor/Program.cs) runs separately and uses the same instance directory to show results and edit settings.
+
+## How a raid works
+
+1. **Collect.** The [market data service](../Core/MarketAnalyzer/MarketData/MarketDataService.cs) reuses cached candles and fills gaps. The [Binance analytics runtime](../Core/MarketAnalyzer/MarketData/BinanceFuturesAnalyticsRuntime.cs) fixes a common observation time so a slow refresh cannot compare symbols from different closes.
+2. **Measure.** Each MarketTrend selects [eligible markets](../Core/MarketAnalyzer/MarketData/MarketTrendPopulationSelector.cs). [Delta](../Core/MarketAnalyzer/MarketData/MarketTrendDeltaEngine.cs) compares the same population one trend period apart. A change in membership alone should never look like a change in market direction.
+3. **Select.** Core evaluates ordinary Globals in configuration order and takes the first confirmed match. Single Market Settings (SMS) apply per-symbol overrides. [Trigger logic](../Core/MarketAnalyzer/MarketData/ThreeValuedTriggerLogic.cs) preserves unavailable inputs. An unavailable OffTrigger result leaves an active SMS in place.
+4. **Deliver.** Core compiles PAIRS, DCA and INDICATORS. The [delivery coordinator](../Core/ProfitTrailer/ConfigurationDelivery.cs) tracks the selected configuration separately from the last one ProfitTrailer acknowledged. Partial failure leaves delivery pending so Core can retry. TestMode keeps a separate preview.
+
+## Failure cases to preserve
+
+- **Shared IP.** The [Binance limiter](../Core/MarketAnalyzer/BinanceRateLimiter.cs) tracks reservations within one process. Two instances can spend the same IP allowance. Check combined request weight and endpoint quotas during startup, normal refresh and gap repair.
+- **Incomplete analysis.** A completed raid can select a configured `FAILSAFE` and suppress SMS. Without it, Core uses the best available evidence. The watchdog only warns when analysis stalls. It cannot replace an acknowledged setting.
+- **Monitor disagrees with Core.** Check `PTMagicBasePath` and the last delivery result. [Decision history](../Core/Helper/DecisionHistory.cs) records what Core evaluated. A selected Global alone does not prove delivery.
+
+## Adding a metric
+
+Define its [scope](../Core/MarketAnalyzer/MarketData/MarketTrendMetrics.cs) and [history requirements](../Core/MarketAnalyzer/MarketData/MarketTrendHistoryRequirements.cs). Wire the calculation into the [analytics engine](../Core/MarketAnalyzer/MarketData/MarketTrendAnalyticsEngine.cs) using cached observations where possible. Cover missing data, source intervals, trigger validation and Monitor display in the [relevant tests](README.md).
