@@ -1,4 +1,7 @@
 # Instructions for developing PT Magic
+
+For PTMagic 2.10, start with the [17 December 2026 development handoff](handoffs/2026-12-17-ptm210-development.md). It covers shared Binance request limits, Analyzer timing, trigger logic and proposed metrics.
+
 These are some instructions on how to start developing for PT Magic.
 The tools listed below (VS Code and its extensions) are only recommendations. Of course you may use any other suitable tool to develop .NET Core projects with.
 However, you should be carefull to not mess up your files when you commit using a different tool as most tools add some user specific files to the workspace and we do not want to have those in our repository.
