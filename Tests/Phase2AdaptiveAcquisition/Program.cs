@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Reflection;
 using System.Net;
 using System.Net.Http;
@@ -22,13 +23,19 @@ internal static class Program
   private static void Check(bool ok, string reason) { if (!ok) throw new InvalidOperationException(reason); }
   private static void Passed(string reason) { ++_groups; Console.WriteLine("PASS " + reason); }
 
-  public static async Task<int> Main()
+  public static async Task<int> Main(string[] args)
   {
+    if (args.Length == 2 && args[0] == "--reserve-batch")
+    {
+      Console.WriteLine(ReserveBatch(args[1]));
+      return 0;
+    }
     try
     {
       MetricRegistry();
       UsageAndIsolation();
       FundingQuota();
+      await SharedAdmission();
       await FundingTiers();
       IPWeight();
       FuturesKlinePagePlanning();
@@ -136,6 +143,85 @@ internal static class Program
         return mixed.EstimateDelay(uri, Now.AddSeconds(3)); }, () => Now.AddSeconds(3));
     Check(!await scheduler.TryPermitAsync(), "Scheduler let a large page exceed the deadline");
     Passed("Mixed funding shares capacity and production-size preview respects deadline");
+  }
+
+  private static int ReserveBatch(string folder)
+  {
+    var tracker = new BinanceRateLimitTracker(folder);
+    return Enumerable.Range(0, 60).Count(_ => tracker.ReserveOrDelay(Large, Now) == TimeSpan.Zero);
+  }
+
+  private static async Task<int> ChildBatch(string folder)
+  {
+    var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+      UseShellExecute = false, RedirectStandardOutput = true
+    };
+    start.ArgumentList.Add(typeof(Program).Assembly.Location);
+    start.ArgumentList.Add("--reserve-batch");
+    start.ArgumentList.Add(folder);
+    using var child = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Child did not start");
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    try { await child.WaitForExitAsync(timeout.Token); }
+    catch (OperationCanceledException) { child.Kill(true); throw; }
+    Check(child.ExitCode == 0, "Reservation process failed");
+    return Int32.Parse((await child.StandardOutput.ReadToEndAsync()).Trim());
+  }
+
+  private static async Task SharedAdmission()
+  {
+    string folder = Directory.CreateTempSubdirectory("ptm-quota-").FullName;
+    try
+    {
+      int[] admitted = await Task.WhenAll(ChildBatch(folder), ChildBatch(folder));
+      Check(admitted.Sum() == 80 && admitted.Min() >= 20, "Two processes exceeded or lost the shared budget");
+      var first = new BinanceRateLimitTracker(folder);
+      var second = new BinanceRateLimitTracker(folder);
+      Check(first.ReserveOrDelay(Large, Now) > TimeSpan.Zero &&
+        second.ReserveOrDelay(Large, Now.AddMinutes(5).AddSeconds(1)) == TimeSpan.Zero, "Restart lost quota or expiry");
+      Passed("Two real processes share 80 large requests and preserve rolling expiry after restart");
+
+      var t = Now.AddMinutes(6);
+      Guid id = Guid.NewGuid();
+      Check(first.ReserveOrDelay(Klines, t, id) == TimeSpan.Zero, "Initial weighted attempt failed");
+      using var header = new HttpResponseMessage(HttpStatusCode.OK);
+      header.Headers.TryAddWithoutValidation("X-MBX-USED-WEIGHT-1M", "1911");
+      second.ObserveResponse(Klines, header, t);
+      Check(second.ReserveOrDelay(Klines, t) > TimeSpan.Zero, "Other client's usage ignored outstanding request");
+      using var missing = new HttpResponseMessage(HttpStatusCode.OK);
+      first.ObserveResponse(Klines, missing, t, id);
+      using var late = new HttpResponseMessage(HttpStatusCode.OK);
+      late.Headers.TryAddWithoutValidation("X-MBX-USED-WEIGHT-1M", "1");
+      second.ObserveResponse(Klines, late, t);
+      Check(first.ReserveOrDelay(Klines, t) > TimeSpan.Zero, "Missing or late header reduced usage");
+      t = t.AddMinutes(2);
+      first.ObserveWeightLimit(Klines, 10, t);
+      Check(first.ReserveOrDelay(Klines, t) == TimeSpan.Zero && second.ReserveOrDelay(Klines, t) > TimeSpan.Zero,
+        "Lower exchange limit not shared");
+      Passed("Shared metadata, in-flight reservations, third-party usage and missing/late headers");
+
+      using var limited = new HttpResponseMessage((HttpStatusCode)429);
+      limited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(14));
+      first.ObserveResponse(Large, limited, t);
+      using var banned = new HttpResponseMessage((HttpStatusCode)418);
+      banned.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromMinutes(3));
+      Check(second.EstimateDelay(Large, t) >= TimeSpan.FromSeconds(14), "429 cooldown was private");
+      second.ObserveResponse(Large, banned, t);
+      first.ObserveResponse(Klines, limited, t);
+      var restart = new BinanceRateLimitTracker(folder);
+      Check(restart.ReserveOrDelay(Klines, t.AddMinutes(2)) > TimeSpan.Zero &&
+        restart.ReserveOrDelay(Klines, t.AddMinutes(3)) == TimeSpan.Zero, "Ban shortened or lost after restart");
+      Passed("Shared 429 and 418 keep the longest cooldown across restarts");
+
+      File.WriteAllText(Path.Combine(folder, "fapi.binance.com.json"), "{}");
+      try { first.ReserveOrDelay(Large, t); throw new Exception("Invalid state allowed fresh quota"); }
+      catch (InvalidDataException) { }
+      var blocked = new BinanceRateLimitTracker(Path.Combine(folder, "fapi.binance.com.json"));
+      try { blocked.ReserveOrDelay(Klines, t); throw new Exception("Unavailable state allowed fresh quota"); }
+      catch (IOException) { }
+      Passed("Unreadable or corrupt shared state cannot grant a private budget");
+    }
+    finally { Directory.Delete(folder, true); }
   }
 
   private static void FundingQuota()

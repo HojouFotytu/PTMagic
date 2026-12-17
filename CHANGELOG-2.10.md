@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Shared IP.** PTMagic processes using the same local quota directory share reservations and cooldowns across restarts. Existing exchange metadata can lower the minute limit. An unreadable store prevents dispatch. See [deployment scope](_Development/ARCHITECTURE.md).
+
 - **Funding requests.** History pages above 200 rows use five units of a conservative shared budget. With the existing 80% margin, 80 large or 400 small requests fit in five minutes. Both scheduler and transport account for the actual page size.
 
 - **Binance diagnostics.** `BINANCE USAGE` counts attempts and retries by endpoint and tier, estimated weight, peak observed IP usage, cumulative waits, 429/418 responses and failed refreshes. Compare the highest shared IP reading across instances. Summing their readings would count the same traffic twice.

@@ -11,7 +11,7 @@
 
 ## Failure cases to preserve
 
-- **Shared IP.** The [Binance limiter](../Core/MarketAnalyzer/BinanceRateLimiter.cs) tracks reservations within one process. Two instances can spend the same IP allowance. Check combined request weight and endpoint quotas during startup, normal refresh and gap repair.
+- **Shared IP.** The [Binance limiter](../Core/MarketAnalyzer/BinanceRateLimiter.cs) shares requests and cooldowns by Binance host under the OS user's local application data in `PTMagic/BinanceLimits`. For different users on one machine, set `PTMAGIC_BINANCE_STATE_DIR` to the same writable absolute local directory. Do not delete active state. Separate machines and non-PTM clients do not participate. Monitor combined IP use during startup and gap repair.
 - **Incomplete analysis.** A completed raid can select a configured `FAILSAFE` and suppress SMS. Without it, Core uses the best available evidence. The watchdog only warns when analysis stalls. It cannot replace an acknowledged setting.
 - **Monitor disagrees with Core.** Check `PTMagicBasePath` and the last delivery result. [Decision history](../Core/Helper/DecisionHistory.cs) records what Core evaluated. A selected Global alone does not prove delivery.
 

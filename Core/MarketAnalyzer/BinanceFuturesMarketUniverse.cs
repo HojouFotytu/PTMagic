@@ -129,6 +129,11 @@ namespace Core.MarketAnalyzer
         }
 
         JObject exchangeInfo = await BaseAnalyzer.GetSimpleJsonObjectFromURLAsync(apiBase + "/exchangeInfo", log, null, cancellationToken).ConfigureAwait(false);
+        if (exchangeInfo?["rateLimits"] is JArray rates)
+          foreach (var rate in rates.OfType<JObject>())
+            if ((string)rate["rateLimitType"] == "REQUEST_WEIGHT" && (string)rate["interval"] == "MINUTE" &&
+              rate["intervalNum"]?.ToString() == "1" && int.TryParse(rate["limit"]?.ToString(), out int perMinute))
+              BinanceRateLimiter.ObserveMinuteLimit(new Uri(apiBase), perMinute);
         JArray symbols = exchangeInfo?["symbols"] as JArray;
         if (symbols == null || symbols.Count == 0)
         {

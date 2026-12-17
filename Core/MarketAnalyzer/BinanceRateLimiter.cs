@@ -3,6 +3,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,7 +14,7 @@ using Core.Helper;
 namespace Core.MarketAnalyzer
 {
   /// <summary>
-  /// In-process Binance IP admission state shared by every BaseAnalyzer request.
+  /// Production uses per-host reservations shared by PTMagic processes using the same local directory.
   /// Futures settled-funding quota is separate from the one-minute
   /// request-weight quota. Clock injection permits offline tests.
   /// </summary>
@@ -27,59 +30,123 @@ namespace Core.MarketAnalyzer
     private readonly ConcurrentDictionary<string, HostState> _states =
       new ConcurrentDictionary<string, HostState>(StringComparer.OrdinalIgnoreCase);
 
-    private sealed class HostState
+    private readonly string directory;
+    private readonly Func<DateTimeOffset> clock;
+
+    // No directory gives deterministic, isolated state for tests and simulations.
+    public BinanceRateLimitTracker(string sharedDirectory = null, Func<DateTimeOffset> utcNow = null)
     {
-      public readonly object SyncRoot = new object();
-      public int UsedWeight;
-      public DateTimeOffset WindowResetUtc = DateTimeOffset.MinValue;
-      public DateTimeOffset CooldownUntilUtc = DateTimeOffset.MinValue;
-      public readonly Queue<DateTimeOffset> FundingUnits = new Queue<DateTimeOffset>();
+      directory = sharedDirectory == null ? null : Path.GetFullPath(sharedDirectory);
+      clock = utcNow;
     }
 
-    public TimeSpan EstimateDelay(Uri requestUri, DateTimeOffset nowUtc)
+    private sealed class HostState
     {
-      if (!TryGetLimit(requestUri, out int limit)) return TimeSpan.Zero;
-      HostState state = _states.GetOrAdd(requestUri.Host, _ => new HostState());
-      lock (state.SyncRoot)
+      [JsonRequired] public int UsedWeight { get; set; }
+      [JsonRequired] public int WeightLimit { get; set; }
+      [JsonRequired] public DateTimeOffset WindowResetUtc { get; set; }
+      [JsonRequired] public DateTimeOffset CooldownUntilUtc { get; set; }
+      [JsonRequired] public Queue<DateTimeOffset> FundingUnits { get; set; } = new();
+      [JsonRequired] public Dictionary<Guid, Pending> InFlight { get; set; } = new();
+    }
+
+    private sealed record Pending(int Weight, DateTimeOffset Expires);
+
+    private static FileStream Acquire(string file)
+    {
+      long started = Environment.TickCount64;
+      while (true)
       {
-        DateTimeOffset now = nowUtc.ToUniversalTime();
-        RefreshWindows(state, now);
-        return RequiredDelay(state, requestUri, limit, now);
+        try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) when (Environment.TickCount64 - started < 2000) { Thread.Sleep(5); }
       }
     }
 
-    /// <summary>Atomically reserves capacity before an actual HTTP attempt.
-    /// A blocked attempt is NOT counted; a dispatched attempt is counted even
-    /// if its response has no weight headers or the network subsequently fails.</summary>
-    public TimeSpan ReserveOrDelay(Uri requestUri, DateTimeOffset nowUtc)
+    // Separate lock file: replacing the JSON cannot release another process's lock.
+    // No network I/O or quota waits occur while holding it. An inaccessible or
+    // corrupt store must never grant a new private allowance.
+    private TimeSpan Access(Uri uri, DateTimeOffset supplied, bool write,
+      Func<HostState, DateTimeOffset, int, TimeSpan> action)
     {
-      if (!TryGetLimit(requestUri, out int limit)) return TimeSpan.Zero;
-      HostState state = _states.GetOrAdd(requestUri.Host, _ => new HostState());
-      lock (state.SyncRoot)
+      if (!TryGetLimit(uri, out int limit)) return TimeSpan.Zero;
+      var local = _states.GetOrAdd(uri.Host, _ => new HostState());
+      lock (local)
       {
-        DateTimeOffset now = nowUtc.ToUniversalTime();
+        string path = null;
+        if (directory != null)
+        {
+          Directory.CreateDirectory(directory);
+          path = Path.Combine(directory, uri.Host.ToLowerInvariant() + ".json");
+        }
+        using var guard = path == null ? null : Acquire(path + ".lock");
+        HostState state = local;
+        if (path != null)
+        {
+          try
+          {
+            state = JsonSerializer.Deserialize<HostState>(File.ReadAllBytes(path));
+            if (state == null || state.UsedWeight < 0 || state.WeightLimit < 0 ||
+              state.FundingUnits == null || state.InFlight == null || state.FundingUnits.Count > FundingUnitsPerFiveMinutes)
+              throw new InvalidDataException("Invalid Binance quota state.");
+          }
+          catch (FileNotFoundException) { state = new HostState(); }
+          catch (JsonException ex) { throw new InvalidDataException("Invalid Binance quota state at " + path, ex); }
+        }
+
+        DateTimeOffset now = (clock?.Invoke() ?? supplied).ToUniversalTime();
         RefreshWindows(state, now);
+        var delay = action(state, now, state.WeightLimit > 0 ? Math.Min(limit, state.WeightLimit) : limit);
+        if (path != null && write && delay == TimeSpan.Zero)
+        {
+          string pending = path + ".tmp";
+          File.WriteAllBytes(pending, JsonSerializer.SerializeToUtf8Bytes(state));
+          File.Move(pending, path, overwrite: true);
+        }
+        return delay;
+      }
+    }
+
+    public void ObserveWeightLimit(Uri uri, int perMinute, DateTimeOffset nowUtc)
+    {
+      if (perMinute <= 0) return;
+      Access(uri, nowUtc, true, (state, now, limit) =>
+      {
+        state.WeightLimit = perMinute;
+        return TimeSpan.Zero;
+      });
+    }
+
+    public TimeSpan EstimateDelay(Uri requestUri, DateTimeOffset nowUtc) =>
+      Access(requestUri, nowUtc, false, (state, now, limit) => RequiredDelay(state, requestUri, limit, now));
+
+    public TimeSpan ReserveOrDelay(Uri requestUri, DateTimeOffset nowUtc, Guid requestId = default) =>
+      Access(requestUri, nowUtc, true, (state, now, limit) =>
+      {
         TimeSpan delay = RequiredDelay(state, requestUri, limit, now);
         if (delay > TimeSpan.Zero) return delay;
-
-        state.UsedWeight += EstimatedWeight(requestUri);
+        int weight = EstimatedWeight(requestUri);
+        state.UsedWeight += weight;
+        // The HTTP client times out in 30 seconds. Interrupted attempts keep
+        // their reserved weight and cannot leave an unbounded in-flight entry.
+        if (requestId != Guid.Empty && weight > 0)
+          state.InFlight.Add(requestId, new Pending(weight, now.AddSeconds(31)));
         for (int units = FundingCost(requestUri); units > 0; units--)
           state.FundingUnits.Enqueue(now);
         return TimeSpan.Zero;
-      }
-    }
+      });
 
-    public void ObserveResponse(Uri requestUri, HttpResponseMessage response, DateTimeOffset nowUtc)
+    public void ObserveResponse(Uri requestUri, HttpResponseMessage response, DateTimeOffset nowUtc,
+      Guid requestId = default)
     {
-      if (response == null || !TryGetLimit(requestUri, out _)) return;
-      HostState state = _states.GetOrAdd(requestUri.Host, _ => new HostState());
-      lock (state.SyncRoot)
+      if (response == null) return;
+      Access(requestUri, nowUtc, true, (state, now, limit) =>
       {
-        DateTimeOffset now = nowUtc.ToUniversalTime();
-        RefreshWindows(state, now);
+        state.InFlight.Remove(requestId);
         if (TryGetUsedWeight(response, out int used))
-          state.UsedWeight = Math.Max(state.UsedWeight, used);
-
+        {
+          long upper = (long)used + state.InFlight.Values.Sum(item => item.Weight);
+          state.UsedWeight = Math.Max(state.UsedWeight, (int)Math.Min(int.MaxValue, upper));
+        }
         int status = (int)response.StatusCode;
         if (status == 429 || status == 418)
         {
@@ -88,14 +155,17 @@ namespace Core.MarketAnalyzer
           DateTimeOffset until = now + backoff;
           if (until > state.CooldownUntilUtc) state.CooldownUntilUtc = until;
         }
-      }
+        return TimeSpan.Zero;
+      });
     }
 
     private static void RefreshWindows(HostState state, DateTimeOffset now)
     {
+      foreach (var id in state.InFlight.Where(p => p.Value.Expires <= now).Select(p => p.Key).ToArray())
+        state.InFlight.Remove(id);
       if (now >= state.WindowResetUtc)
       {
-        state.UsedWeight = 0;
+        state.UsedWeight = state.InFlight.Values.Sum(item => item.Weight);
         state.WindowResetUtc = NextMinuteBoundary(now);
       }
       if (state.CooldownUntilUtc <= now)
@@ -209,16 +279,36 @@ namespace Core.MarketAnalyzer
 
   internal static class BinanceRateLimiter
   {
-    private static readonly BinanceRateLimitTracker Tracker = new BinanceRateLimitTracker();
+    private static readonly Lazy<BinanceRateLimitTracker> Shared = new(() =>
+    {
+      string folder = Environment.GetEnvironmentVariable("PTMAGIC_BINANCE_STATE_DIR");
+      if (String.IsNullOrWhiteSpace(folder))
+      {
+        string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+          Environment.SpecialFolderOption.Create);
+        if (String.IsNullOrEmpty(root))
+          throw new IOException("Set PTMAGIC_BINANCE_STATE_DIR to a shared local directory.");
+        folder = Path.Combine(root, "PTMagic", "BinanceLimits");
+      }
+      if (!Path.IsPathFullyQualified(folder))
+        throw new IOException("PTMAGIC_BINANCE_STATE_DIR must be an absolute local path.");
+      return new BinanceRateLimitTracker(folder, () => DateTimeOffset.UtcNow);
+    });
+
+    private static BinanceRateLimitTracker Tracker => Shared.Value;
+
+    internal static void ObserveMinuteLimit(Uri uri, int limit) =>
+      Tracker.ObserveWeightLimit(uri, limit, DateTimeOffset.UtcNow);
 
     public static TimeSpan EstimatedDelay(Uri requestUri) =>
       Tracker.EstimateDelay(requestUri, DateTimeOffset.UtcNow);
 
-    public static void WaitIfNeeded(Uri requestUri, LogHelper log)
+    public static void WaitIfNeeded(Uri requestUri, LogHelper log, Guid requestId)
     {
+      if (!BinanceRateLimitTracker.TryGetLimit(requestUri, out _)) return;
       while (true)
       {
-        TimeSpan delay = Tracker.ReserveOrDelay(requestUri, DateTimeOffset.UtcNow);
+        TimeSpan delay = Tracker.ReserveOrDelay(requestUri, DateTimeOffset.UtcNow, requestId);
         if (delay <= TimeSpan.Zero) return;
         log.DoLogWarn("Binance rate limiter pausing requests to " + requestUri.Host +
           " for " + delay.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds.");
@@ -228,12 +318,13 @@ namespace Core.MarketAnalyzer
       }
     }
 
-    public static async Task WaitIfNeededAsync(Uri requestUri, LogHelper log, CancellationToken cancellationToken)
+    public static async Task WaitIfNeededAsync(Uri requestUri, LogHelper log, CancellationToken cancellationToken, Guid requestId)
     {
+      if (!BinanceRateLimitTracker.TryGetLimit(requestUri, out _)) return;
       while (true)
       {
         cancellationToken.ThrowIfCancellationRequested();
-        TimeSpan delay = Tracker.ReserveOrDelay(requestUri, DateTimeOffset.UtcNow);
+        TimeSpan delay = Tracker.ReserveOrDelay(requestUri, DateTimeOffset.UtcNow, requestId);
         if (delay <= TimeSpan.Zero) return;
         log.DoLogWarn("Binance rate limiter pausing requests to " + requestUri.Host +
           " for " + delay.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds.");
@@ -243,7 +334,10 @@ namespace Core.MarketAnalyzer
       }
     }
 
-    public static void ObserveResponse(Uri requestUri, HttpResponseMessage response) =>
-      Tracker.ObserveResponse(requestUri, response, DateTimeOffset.UtcNow);
+    public static void ObserveResponse(Uri requestUri, HttpResponseMessage response, Guid requestId)
+    {
+      if (BinanceRateLimitTracker.TryGetLimit(requestUri, out _))
+        Tracker.ObserveResponse(requestUri, response, DateTimeOffset.UtcNow, requestId);
+    }
   }
 }
