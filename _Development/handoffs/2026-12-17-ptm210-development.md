@@ -4,17 +4,21 @@
 
 **17 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
 
-## Development through stage 5
+## Development through stage 9
 
-[Run 54](https://github.com/HojouFotytu/PTMagic/actions/runs/49982849892) built the solution without warnings or errors and passed 415 offline groups. No deployment or live testing. The two-process simulation admitted 80 of 120 large funding requests in five minutes. Both processes must share a local state directory. Check combined IP usage and candle timing on both instances before rollout.
+[Run 58](https://github.com/HojouFotytu/PTMagic/actions/runs/49984695949) built the solution without warnings or errors and passed 418 offline groups. No deployment or live testing. The two-process simulation admitted 80 of 120 large funding requests in five minutes. Both processes must share a local state directory. Check combined IP usage and candle timing on both instances before rollout.
 
 1. [Binance request accounting](https://github.com/HojouFotytu/PTMagic/commit/382148c58409e0242b8a048809af1f96f3bf8456)
 2. [Funding quota by page size](https://github.com/HojouFotytu/PTMagic/commit/13ff95fa08f2074a1c2e3dd276ee735880c71de7)
 3. [Local cross-process Binance coordination](https://github.com/HojouFotytu/PTMagic/commit/75a0bbcf22aae3a4504ad4e736915fb6cfd14f11)
 4. [UTC candle scheduling and latency](https://github.com/HojouFotytu/PTMagic/commit/9d98ca5a395ce44dca633ed5a24c9f5936b38401)
 5. [Nested trigger voting](https://github.com/HojouFotytu/PTMagic/commit/935c8fdfb098afc69b24570fe9fe4876d89c93ac)
+6. [Trade-count expansion and average trade-size change](https://github.com/HojouFotytu/PTMagic/commit/30b881e8bd8700d1f9dacd521cb20733f7eaa461)
+7. [Breadth acceleration and consecutive changes](https://github.com/HojouFotytu/PTMagic/commit/acd63e1bf4dc37cf4d15355bfb7c8741d5a3ecfa)
+8. [Track volume extremes at completed trend boundaries](https://github.com/HojouFotytu/PTMagic/commit/66975c09b15a976a5229e7342d6b9cdf111faa6f)
+9. [Compare 5m and 3m on matched one-minute history](../replay/README.md)
 
-**Resume at stage 6 with Medium effort.** Derive trade-count expansion and average trade-size change from cached, completed candles. Compare outgoing requests with the same cache and retention before and after the change. Commit each stage and update the [rolling handoff](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/main/handoffs/2026-12-17-ptm210-development.md) with the tested commit, result and next step.
+**Stage 10 remains on hold.** Keep 5m as the baseline. The replay found more brief switches at 3m and modeled 67% more warm refreshes. Review combined IP peaks and actual delivery times before reconsidering the interval. Additional feeds need an independent data requirement and a shared request budget. Commit each stage and update the rolling handoff above.
 
 ## Original plan and acceptance criteria
 
