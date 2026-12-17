@@ -4,6 +4,12 @@
 
 **17 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
 
+## PTMagic 2.10.0 deployment candidate
+
+Build Core, PTMagic and Monitor together from this commit using the [Release build instructions](../README.md). The application source matches [tested revision 66975c09](https://github.com/HojouFotytu/PTMagic/commit/66975c09b15a976a5229e7342d6b9cdf111faa6f). Only development notes and offline analysis tools have changed since that run.
+
+Preserve each instance’s settings and caches. Stagger restarts and confirm both Core processes share the [Binance quota directory](../ARCHITECTURE.md). Verify the source revision in each Core log and the build number in both Monitors. Check `BINANCE USAGE`, delivery status and candle freshness. The existing 3m raid interval with a 5m source retains independent scheduling. No new Binance feeds are enabled.
+
 ## Development through stage 10 assessment
 
 [Run 58](https://github.com/HojouFotytu/PTMagic/actions/runs/49984695949) built the solution without warnings or errors and passed 418 offline groups. No deployment or live testing. The two-process simulation admitted 80 of 120 large funding requests in five minutes. Both processes must share a local state directory. Check combined IP usage and candle timing on both instances before rollout.
