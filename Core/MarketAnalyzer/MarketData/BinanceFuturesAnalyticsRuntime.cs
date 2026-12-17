@@ -635,7 +635,7 @@ namespace Core.MarketAnalyzer.MarketData
 
         IReadOnlyCollection<string> deltaMetrics = MarketTrendDeltaSelection.Select(
           marketTrend, systemConfiguration.AnalyzerSettings);
-        if (breadthHistory == null && enabledMetrics.Any(BreadthExtremeHistory.IsMetric))
+        if (breadthHistory == null && enabledMetrics.Any(m => BreadthExtremeHistory.IsMetric(m) || BreadthExtremeHistory.IsMotion(m)))
         {
           var settings = systemConfiguration.AnalyzerSettings.MarketAnalyzer;
           // Preserve comparable observations across unrelated edits and turnover reordering.

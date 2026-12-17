@@ -145,6 +145,7 @@ namespace Core.MarketAnalyzer.MarketData
     public static string GetUnit(string metric)
     {
       string metricName = MarketTrendMetrics.Normalize(metric);
+      if (BreadthExtremeHistory.IsMotion(metricName)) return metricName == MarketTrendMetrics.BreadthAcceleration ? " pp" : " changes";
       if (metricName == MarketTrendMetrics.BreadthExtremeDirection) return "";
       if (BreadthExtremeHistory.IsMetric(metricName)) return " min";
       if (ContextualMarketMetrics.IsProjectedFunding(metricName)) return "x";
@@ -237,7 +238,7 @@ namespace Core.MarketAnalyzer.MarketData
         return false;
       }
 
-      if (BreadthExtremeHistory.IsMetric(normalizedMetric) && MarketTrendDeltaSelection.IsDelta(relation))
+      if ((BreadthExtremeHistory.IsMotion(normalizedMetric) || BreadthExtremeHistory.IsMetric(normalizedMetric)) && MarketTrendDeltaSelection.IsDelta(relation))
       {
         error = normalizedMetric + " is a recorded breadth event. Use its current value without Delta.";
         return false;

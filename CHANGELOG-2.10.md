@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Breadth changes.** `BreadthAcceleration` compares two successive changes in percentage points. `BreadthStrengtheningCount` and `BreadthWeakeningCount` count consecutive changes on the same valid markets. Missing closes interrupt the comparison.
+
 - **Trade activity.** `TradeCountExpansion` measures trades relative to the prior complete periods. `AverageTradeSizeChange` measures the percentage change in quote volume per trade. Use `MedianTradeCountExpansion` and `MedianAverageTradeSizeChange` for Globals.
 
 - **Trigger voting.** Global and SMS connections and tagged OffTriggers support nested `AtLeast`, `AtMost` and `Exactly` votes. Unresolved votes cannot activate a setting or remove a persistent SMS. Existing AND and OR lists still work.

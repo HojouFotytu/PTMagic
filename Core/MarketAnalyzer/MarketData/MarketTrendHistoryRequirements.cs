@@ -92,6 +92,8 @@ namespace Core.MarketAnalyzer.MarketData
           basis = "A common cohort with contiguous source closes throughout the rolling TrendMinutes window. "
             + "At least 90% coverage; the same assets and closed endpoints define the originating excursion and response.";
         }
+        else if (BreadthExtremeHistory.IsMotion(metric))
+          basis = "One rolling breadth return per source close. Local consecutive observations require identical valid markets.";
         else if (BreadthExtremeHistory.IsMetric(metric))
         {
           // Only the current return needs OHLCV retention. The longer comparison

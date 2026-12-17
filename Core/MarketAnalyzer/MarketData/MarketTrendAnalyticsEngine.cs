@@ -61,7 +61,8 @@ namespace Core.MarketAnalyzer.MarketData
       bool needsMedianPriceTrend = preMoveReturns || medianReturnInAtr || relativeReturnInAtr || enabledMetrics.Contains(MarketTrendMetrics.MedianPriceTrend, StringComparer.OrdinalIgnoreCase)
         || enabledMetrics.Contains(MarketTrendMetrics.MeanMedianSpread, StringComparer.OrdinalIgnoreCase)
         || enabledMetrics.Contains(MarketTrendMetrics.RelativeStrengthMarket, StringComparer.OrdinalIgnoreCase);
-      bool needsBreadth = extreme || Requested(MarketTrendMetrics.Breadth);
+      bool motion = enabledMetrics.Any(BreadthExtremeHistory.IsMotion);
+      bool needsBreadth = motion || extreme || Requested(MarketTrendMetrics.Breadth);
       bool needsDispersion = enabledMetrics.Contains(MarketTrendMetrics.Dispersion, StringComparer.OrdinalIgnoreCase);
       bool needsConcentration = enabledMetrics.Contains(MarketTrendMetrics.Concentration, StringComparer.OrdinalIgnoreCase);
       bool needsRelativeStrengthMarket = enabledMetrics.Contains(MarketTrendMetrics.RelativeStrengthMarket, StringComparer.OrdinalIgnoreCase);
@@ -155,6 +156,16 @@ namespace Core.MarketAnalyzer.MarketData
           CalculateBreadth(globalReturns, calculatedAtUtc, marketTrend.TrendMinutes),
           globalReturns.Count, globalUniverse.Length, calculatedAtUtc);
         if (Requested(MarketTrendMetrics.Breadth)) marketMetrics[MarketTrendMetrics.Breadth] = breadth;
+        if (motion)
+        {
+          if (breadthHistory != null)
+            breadthHistory.PublishMotion(marketTrend, exchangeName, quote, interval,
+              GetExpectedClosedCandleCloseTime(calculatedAtUtc, interval), breadth,
+              globalUniverse.Where(s => returns.TryGetValue(s, out var r) && IsUsable(r)), enabledMetrics, marketMetrics);
+          else foreach (string key in enabledMetrics.Where(BreadthExtremeHistory.IsMotion))
+            marketMetrics[key] = new FeatureValueSnapshot { CalculatedAtUtc = calculatedAtUtc,
+              InvalidReason = "Requires recorded breadth observations." };
+        }
         if (extreme)
         {
           var reading = breadthHistory?.Observe(marketTrend, exchangeName, quote, interval,

@@ -57,7 +57,7 @@ namespace Core.MarketAnalyzer.MarketData
         MarketTrendMetricSelection.Select(trend, settings), StringComparer.OrdinalIgnoreCase);
       // A recalculation with today's population cannot reproduce recorded breadth events.
       return requested.Where(metric => MarketTrendMetrics.IsKnown(metric) && enabled.Contains(metric)
-          && !BreadthExtremeHistory.IsMetric(metric))
+          && !BreadthExtremeHistory.IsMotion(metric) && !BreadthExtremeHistory.IsMetric(metric))
         .OrderBy(metric => metric, StringComparer.OrdinalIgnoreCase).ToArray();
     }
   }

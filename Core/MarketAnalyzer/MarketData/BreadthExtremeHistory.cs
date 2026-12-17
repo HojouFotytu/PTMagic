@@ -30,6 +30,70 @@ namespace Core.MarketAnalyzer.MarketData
     public static bool IsMetric(string metric) => metric is BreadthExtremeDirection
       or BreadthExtremeAgeMinutes or BreadthLowAgeMinutes or BreadthHighAgeMinutes;
 
+    public static bool IsMotion(string metric) => metric is BreadthAcceleration
+      or BreadthStrengtheningCount or BreadthWeakeningCount;
+
+    private sealed record Motion(string Identity, long Close, double Level, double? Change, double? Acceleration, int Run);
+
+    internal void PublishMotion(MarketTrend trend, string exchange, string quote, TimeSpan interval,
+      DateTimeOffset endpoint, FeatureValueSnapshot source, IEnumerable<string> constituents,
+      IEnumerable<string> enabled, IDictionary<string, FeatureValueSnapshot> output)
+    {
+      Motion state = null;
+      string reason = "Requires consecutive closed breadth observations from the same markets.";
+      long close = endpoint.ToUnixTimeMilliseconds();
+      long step = (long)interval.TotalMilliseconds;
+      if (source.IsValid && !source.IsStale && source.SourceDataTimestampUtc == endpoint &&
+          source.Value is double value && double.IsFinite(value))
+      {
+        var name = (trend.Name ?? "").ToUpperInvariant();
+        var identity = Digest(JsonSerializer.Serialize(new { name, exchange, quote, step, trend.TrendMinutes,
+          populationPolicy, Members = constituents.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray() }));
+        try
+        {
+          Directory.CreateDirectory(directory);
+          string path = Path.Combine(directory, Digest(name) + "-" + step + "-motion.json");
+          using var guard = File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+          Motion prior = null;
+          try { prior = JsonSerializer.Deserialize<Motion>(File.ReadAllBytes(path), ReadOptions); }
+          catch (FileNotFoundException) { }
+          catch (JsonException) { }
+          if (prior?.Identity != identity) prior = null;
+          if (prior != null && prior.Close >= close)
+          {
+            if (prior.Close == close && prior.Level == value) state = prior;
+            else reason = "Conflicting or older breadth observation.";
+          }
+          else
+          {
+            bool consecutive = prior != null && close - prior.Close == step;
+            double? change = consecutive ? value - prior.Level : null;
+            int run = change > 0 ? Math.Max(0, prior.Run) + 1 : change < 0 ? Math.Min(0, prior.Run) - 1 : 0;
+            var next = new Motion(identity, close, value, change, change - prior?.Change, run);
+            File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(next));
+            File.Move(path + ".tmp", path, true);
+            state = next;
+          }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { reason = "Breadth change history unavailable. " + ex.Message; }
+      }
+      else reason = "Current breadth unavailable. " + source.InvalidReason;
+
+      foreach (string metric in enabled.Where(IsMotion))
+      {
+        double? result = state?.Change == null ? null : metric == BreadthAcceleration ? state.Acceleration
+          : Math.Max(0, metric == BreadthStrengtheningCount ? state.Run : -state.Run);
+        output[metric] = new FeatureValueSnapshot
+        {
+          Value = result, IsValid = result.HasValue, InvalidReason = result.HasValue ? "" : reason,
+          CalculatedAtUtc = source.CalculatedAtUtc, SourceDataTimestampUtc = source.SourceDataTimestampUtc,
+          IsStale = source.IsStale, SampleCount = source.SampleCount,
+          EligibleSampleCount = source.EligibleSampleCount, CoveragePercent = source.CoveragePercent
+        };
+      }
+    }
+
     public static string Incompatibility(MarketTrend trend, TimeSpan interval)
     {
       int lookback = trend.BreadthExtremeLookbackMinutes;

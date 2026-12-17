@@ -18,6 +18,7 @@ internal static partial class Program
     {
       TestATRSeedAndWilder();
       TestAllTrendDurationsAndZeroRange();
+      TestMotion();
       TestActivity();
       TestVolumeExpansion();
       TestPartialPeriodExcluded();
@@ -98,6 +99,44 @@ internal static partial class Program
       Start.AddMinutes(150).AddSeconds(1), needATR: true, needExpansion: false).ATRP;
     Near(zeroATR, 0.0, "Zero true range is a valid ATRP value");
     _passed++;
+  }
+
+  private static void TestMotion()
+  {
+    var dir = System.IO.Directory.CreateTempSubdirectory();
+    try
+    {
+      var store = NewStore();
+      var trend = new MarketTrend { Name = "Motion", TrendMinutes = 5,
+        Metrics = "BreadthAcceleration,BreadthStrengtheningCount,BreadthWeakeningCount" };
+      string[] symbols = { "AUSDT", "BUSDT", "CUSDT", "DUSDT" };
+      double[] price = { 100, 100, 100, 100 };
+      void Add(int index, int rising)
+      {
+        for (int j = 0; j < symbols.Length; j++)
+        {
+          var open = Start.AddMinutes(index * 5);
+          price[j] += j < rising ? 1 : -1;
+          store.UpsertCandle(new MarketCandle { Symbol = symbols[j], Interval = Interval,
+            OpenTimeUtc = open, CloseTimeUtc = open.AddMinutes(5).AddMilliseconds(-1),
+            Open = 100, High = 120, Low = 80, Close = price[j], BaseVolume = 1,
+            QuoteVolume = 100, TradeCount = 1, IsClosed = true });
+        }
+      }
+      IReadOnlyDictionary<string, FeatureValueSnapshot> Read(int i, int count = 4) =>
+        MarketTrendAnalyticsEngine.Calculate(trend, symbols.Take(count), Array.Empty<string>(), store,
+          Interval, Start.AddMinutes((i + 1) * 5).AddSeconds(1), breadthHistory: new BreadthExtremeHistory(dir.FullName)).MarketMetrics;
+      Add(0, 0); Add(1, 0);
+      Invalid(Read(1)["BreadthAcceleration"], "No earlier readings");
+      Add(2, 1); Near(Read(2)["BreadthStrengtheningCount"], 1, "First rise");
+      Add(3, 3); Near(Read(3)["BreadthAcceleration"], 25, "Acceleration in points");
+      Near(Read(3)["BreadthStrengtheningCount"], 2, "Restart and repeated read");
+      Add(4, 3); Near(Read(4)["BreadthStrengtheningCount"], 0, "Tie ends streak");
+      Add(5, 1); Near(Read(5)["BreadthWeakeningCount"], 1, "First decline");
+      Add(6, 0); Invalid(Read(6, 3)["BreadthWeakeningCount"], "Changed population");
+      Add(7, 1); Add(8, 2); Invalid(Read(8, 3)["BreadthStrengtheningCount"], "Interrupted observations");
+    }
+    finally { dir.Delete(true); }
   }
 
   private static void TestActivity()

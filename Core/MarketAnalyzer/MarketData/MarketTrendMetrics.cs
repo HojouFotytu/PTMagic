@@ -74,6 +74,9 @@ namespace Core.MarketAnalyzer.MarketData
     public const string MedianTradeCountExpansion = "MedianTradeCountExpansion";
     public const string AverageTradeSizeChange = "AverageTradeSizeChange";
     public const string MedianAverageTradeSizeChange = "MedianAverageTradeSizeChange";
+    public const string BreadthAcceleration = "BreadthAcceleration";
+    public const string BreadthStrengtheningCount = "BreadthStrengtheningCount";
+    public const string BreadthWeakeningCount = "BreadthWeakeningCount";
     public const string VolumeExpansion = "VolumeExpansion";
     public const string MedianVolumeExpansion = "MedianVolumeExpansion";
     public const string VolumeExpansionBreadth = "VolumeExpansionBreadth";
@@ -178,6 +181,9 @@ namespace Core.MarketAnalyzer.MarketData
         [MedianTradeCountExpansion] = MarketTrendMetricScope.Global,
         [AverageTradeSizeChange] = MarketTrendMetricScope.Asset,
         [MedianAverageTradeSizeChange] = MarketTrendMetricScope.Global,
+        [BreadthAcceleration] = MarketTrendMetricScope.Global,
+        [BreadthStrengtheningCount] = MarketTrendMetricScope.Global,
+        [BreadthWeakeningCount] = MarketTrendMetricScope.Global,
         [VolumeExpansion] = MarketTrendMetricScope.Asset,
         [MedianVolumeExpansion] = MarketTrendMetricScope.Global,
         [VolumeExpansionBreadth] = MarketTrendMetricScope.Global,
