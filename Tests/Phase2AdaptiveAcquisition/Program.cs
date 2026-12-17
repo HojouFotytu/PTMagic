@@ -54,14 +54,18 @@ internal static class Program
   private static void MetricRegistry()
   {
     string[] names = MarketTrendMetrics.Names.ToArray();
-    Check(names.Length == 94 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 94, "Registry must have 94 distinct metrics.");
+    Check(names.Length == 98 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 98, "Registry must have 98 distinct metrics.");
     int global = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       (scope == MarketTrendMetricScope.Both || scope == MarketTrendMetricScope.Global));
     int assetOnly = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       scope == MarketTrendMetricScope.Asset);
-    Check(global == 71 && assetOnly == 23 &&
+    Check(global == 73 && assetOnly == 25 &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.PricePathEfficiency, out var pathScope) &&
       pathScope == MarketTrendMetricScope.Asset &&
+      MarketTrendMetrics.TryGetScope("TradeCountExpansion", out var countScope) && countScope == MarketTrendMetricScope.Asset &&
+      MarketTrendMetrics.TryGetScope("AverageTradeSizeChange", out var sizeScope) && sizeScope == MarketTrendMetricScope.Asset &&
+      MarketTrendMetrics.TryGetScope("MedianTradeCountExpansion", out var mc) && mc == MarketTrendMetricScope.Global &&
+      MarketTrendMetrics.TryGetScope("MedianAverageTradeSizeChange", out var ms) && ms == MarketTrendMetricScope.Global &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.MedianPricePathEfficiency, out var medianPathScope) &&
       medianPathScope == MarketTrendMetricScope.Global &&
       names.Contains(MarketTrendMetrics.BreadthExtremeDirection) &&
@@ -88,7 +92,7 @@ internal static class Program
       names.Contains(MarketTrendMetrics.SellerFlowPriceConfirmationVolumeShare) &&
       names.Contains(MarketTrendMetrics.BuyerFlowPriceDivergenceVolumeShare) &&
       names.Contains(MarketTrendMetrics.SellerFlowPriceDivergenceVolumeShare), "Wrong retained metric scope.");
-    Passed("94-metric catalogue: 71 global-capable and 23 asset-only");
+    Passed("98-metric catalogue: 73 global-capable and 25 asset-only");
   }
 
   private static readonly Uri Large = new Uri(BinanceFuturesFundingClient.HistoryUrl(null,
