@@ -20,8 +20,9 @@ namespace Core.MarketAnalyzer
     private const double SoftLimitRatio = 0.80;
     private const int FuturesWeightPerMinute = 2400;
     private const int SpotWeightPerMinute = 6000;
-    // fundingRate and fundingInfo share a 500/5 min/IP limit.
-    private const int FuturesFundingRequestsPerFiveMinutes = 500;
+    // Conservative mixed traffic policy: share a single allowance across
+    // fundingInfo, small history pages (500/5m) and large pages (100/5m).
+    private const int FundingUnitsPerFiveMinutes = 500;
     private static readonly TimeSpan FiveMinutes = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, HostState> _states =
       new ConcurrentDictionary<string, HostState>(StringComparer.OrdinalIgnoreCase);
@@ -32,7 +33,7 @@ namespace Core.MarketAnalyzer
       public int UsedWeight;
       public DateTimeOffset WindowResetUtc = DateTimeOffset.MinValue;
       public DateTimeOffset CooldownUntilUtc = DateTimeOffset.MinValue;
-      public readonly Queue<DateTimeOffset> FundingRequests = new Queue<DateTimeOffset>();
+      public readonly Queue<DateTimeOffset> FundingUnits = new Queue<DateTimeOffset>();
     }
 
     public TimeSpan EstimateDelay(Uri requestUri, DateTimeOffset nowUtc)
@@ -62,7 +63,8 @@ namespace Core.MarketAnalyzer
         if (delay > TimeSpan.Zero) return delay;
 
         state.UsedWeight += EstimatedWeight(requestUri);
-        if (IsFuturesFunding(requestUri)) state.FundingRequests.Enqueue(now);
+        for (int units = FundingCost(requestUri); units > 0; units--)
+          state.FundingUnits.Enqueue(now);
         return TimeSpan.Zero;
       }
     }
@@ -99,9 +101,9 @@ namespace Core.MarketAnalyzer
       if (state.CooldownUntilUtc <= now)
         state.CooldownUntilUtc = DateTimeOffset.MinValue;
 
-      while (state.FundingRequests.Count > 0 &&
-        state.FundingRequests.Peek() + FiveMinutes <= now)
-        state.FundingRequests.Dequeue();
+      while (state.FundingUnits.Count > 0 &&
+        state.FundingUnits.Peek() + FiveMinutes <= now)
+        state.FundingUnits.Dequeue();
     }
 
     private static TimeSpan RequiredDelay(HostState state, Uri requestUri, int limit, DateTimeOffset now)
@@ -113,10 +115,11 @@ namespace Core.MarketAnalyzer
         && state.WindowResetUtc > until)
         until = state.WindowResetUtc;
 
-      if (IsFuturesFunding(requestUri) &&
-        state.FundingRequests.Count >= (int)Math.Floor(FuturesFundingRequestsPerFiveMinutes * SoftLimitRatio))
+      int cost = FundingCost(requestUri);
+      int release = state.FundingUnits.Count + cost - (int)Math.Floor(FundingUnitsPerFiveMinutes * SoftLimitRatio);
+      if (cost > 0 && release > 0)
       {
-        DateTimeOffset opening = state.FundingRequests.Peek() + FiveMinutes + TimeSpan.FromMilliseconds(100);
+        DateTimeOffset opening = state.FundingUnits.ElementAt(release - 1) + FiveMinutes + TimeSpan.FromMilliseconds(100);
         if (opening > until) until = opening;
       }
       return until > now ? until - now : TimeSpan.Zero;
@@ -126,6 +129,9 @@ namespace Core.MarketAnalyzer
       uri.Host.Equals("fapi.binance.com", StringComparison.OrdinalIgnoreCase) &&
       (uri.AbsolutePath.Equals("/fapi/v1/fundingRate", StringComparison.OrdinalIgnoreCase) ||
        uri.AbsolutePath.Equals("/fapi/v1/fundingInfo", StringComparison.OrdinalIgnoreCase));
+
+    private static int FundingCost(Uri uri) =>
+      !IsFuturesFunding(uri) ? 0 : IsLargeFunding(uri) ? 5 : 1;
 
     internal static bool IsLargeFunding(Uri uri) =>
       IsFuturesFunding(uri) && uri.AbsolutePath.EndsWith("/fundingRate", StringComparison.OrdinalIgnoreCase)

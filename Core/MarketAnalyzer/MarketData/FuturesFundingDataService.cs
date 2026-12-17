@@ -34,7 +34,7 @@ namespace Core.MarketAnalyzer.MarketData
   public sealed class FuturesFundingDataService
   {
     public const int MaximumRequestsPerRaid = 400;
-    private const int PageSize = 1000;
+    internal const int PageSize = BinanceFuturesFundingClient.MaximumPageSize;
     private const int PagesPerSymbol = 2;
     private readonly FuturesFundingDiskCache _disk;
     private readonly HashSet<string> _restored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

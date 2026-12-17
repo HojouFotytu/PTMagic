@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Funding requests.** History pages above 200 rows use five units of a conservative shared budget. With the existing 80% margin, 80 large or 400 small requests fit in five minutes. Both scheduler and transport account for the actual page size.
+
 - **Binance diagnostics.** `BINANCE USAGE` counts attempts and retries by endpoint and tier, estimated weight, peak observed IP usage, cumulative waits, 429/418 responses and failed refreshes. Compare the highest shared IP reading across instances. Summing their readings would count the same traffic twice.
 
 - **Candle source.** `CandleIntervalMinutes` selects 3m or 5m candles and defaults to 5m. `IntervalMinutes` sets the raid schedule independently. Only the selected cache refreshes. Exchange trends require a positive duration divisible by the candle interval.

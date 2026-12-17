@@ -13,7 +13,8 @@ namespace Core.MarketAnalyzer.MarketData
   public sealed class BinanceFundingAcquisitionScheduler
   {
     private static readonly Uri FundingEndpoint =
-      new Uri("https://fapi.binance.com/fapi/v1/fundingRate");
+      new Uri(BinanceFuturesFundingClient.ApiBase + "/fapi/v1/fundingRate?limit=" +
+        FuturesFundingDataService.PageSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<Uri, TimeSpan> _estimatedDelay;
@@ -46,7 +47,9 @@ namespace Core.MarketAnalyzer.MarketData
         if (delay >= remaining) return false;
 
         // Recheck after every wait because other requests may use the capacity.
-        await _waitAsync(delay, cancellationToken).ConfigureAwait(false);
+        long started = Environment.TickCount64;
+        try { await _waitAsync(delay, cancellationToken).ConfigureAwait(false); }
+        finally { BinanceRaidUsage.Current?.Waited(Environment.TickCount64 - started); }
       }
     }
   }

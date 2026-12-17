@@ -29,6 +29,7 @@ internal static class Program
       MetricRegistry();
       UsageAndIsolation();
       FundingQuota();
+      await FundingTiers();
       IPWeight();
       FuturesKlinePagePlanning();
       Cooldowns();
@@ -107,6 +108,34 @@ internal static class Program
     int admitted = Enumerable.Range(0, 81).Count(i => isolated[i % 2].ReserveOrDelay(Large, Now) == TimeSpan.Zero);
     Check(admitted == 81, "Isolated tracker control did not reproduce the shared-IP gap.");
     Passed("Control reproduces 81 large pages across two isolated trackers");
+  }
+
+  private static async Task FundingTiers()
+  {
+    Uri Page(int size) => new Uri(Funding + "&limit=" + size);
+    var info = new Uri("https://fapi.binance.com/fapi/v1/fundingInfo");
+    foreach (Uri uri in new[] { Funding, info, Page(200), Page(201), Large })
+    {
+      var tracker = new BinanceRateLimitTracker();
+      int allowed = uri == Large || uri == Page(201) ? 80 : 400;
+      for (int i = 0; i < allowed; i++)
+        Check(tracker.ReserveOrDelay(uri, Now) == TimeSpan.Zero, "Early page rejection " + uri);
+      Check(tracker.ReserveOrDelay(uri, Now) > TimeSpan.Zero, "Page cap exceeded " + uri);
+      Check(tracker.ReserveOrDelay(uri, Now.AddMinutes(5).AddSeconds(1)) == TimeSpan.Zero, "Page cap did not expire");
+    }
+    Passed("Funding omitted/200/201/1000 and fundingInfo five-minute boundaries");
+
+    var mixed = new BinanceRateLimitTracker();
+    for (int i = 0; i < 79; i++) mixed.ReserveOrDelay(Large, Now);
+    for (int i = 0; i < 4; i++) mixed.ReserveOrDelay(info, Now.AddSeconds(1));
+    Check(mixed.EstimateDelay(Large, Now.AddSeconds(2)) > TimeSpan.Zero, "Mixed quota allowed a large page");
+    Check(mixed.ReserveOrDelay(Page(200), Now.AddSeconds(2)) == TimeSpan.Zero &&
+      mixed.ReserveOrDelay(info, Now.AddSeconds(2)) > TimeSpan.Zero, "Blocked reservation consumed capacity");
+    var scheduler = new BinanceFundingAcquisitionScheduler(Now.AddMinutes(1),
+      uri => { Check(uri.Query == "?limit=1000", "Scheduler omitted production page size");
+        return mixed.EstimateDelay(uri, Now.AddSeconds(3)); }, () => Now.AddSeconds(3));
+    Check(!await scheduler.TryPermitAsync(), "Scheduler let a large page exceed the deadline");
+    Passed("Mixed funding shares capacity and production-size preview respects deadline");
   }
 
   private static void FundingQuota()
