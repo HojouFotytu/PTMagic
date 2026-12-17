@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Extreme history.** Append `HighAgeMinutes`, `LowAgeMinutes`, `DistanceFromHigh` or `DistanceFromLow` to `VolumeConcentration` or `TopNVolumeShare`. Both distances also work for `Breadth`. Distance is current minus the last strict event level. Volume observations advance once per complete trend period. Set `BreadthExtremeLookbackMinutes` to a whole number of those periods.
+
 - **Breadth changes.** `BreadthAcceleration` compares two successive changes in percentage points. `BreadthStrengtheningCount` and `BreadthWeakeningCount` count consecutive changes on the same valid markets. Missing closes interrupt the comparison.
 
 - **Trade activity.** `TradeCountExpansion` measures trades relative to the prior complete periods. `AverageTradeSizeChange` measures the percentage change in quote volume per trade. Use `MedianTradeCountExpansion` and `MedianAverageTradeSizeChange` for Globals.

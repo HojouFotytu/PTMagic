@@ -175,7 +175,10 @@ namespace Core.Helper
         var interval = MarketTrendTimeframe.SourceInterval(settings.MarketAnalyzer.CandleIntervalMinutes);
         foreach (var trend in settings.MarketAnalyzer.MarketTrends.Where(t => t != null))
         {
-          if (!MarketTrendMetrics.ParseEnabled(trend).Any(BreadthExtremeHistory.IsMetric)) continue;
+          var metrics = MarketTrendMetrics.ParseEnabled(trend);
+          if (metrics.Any(m => BreadthExtremeHistory.PeriodSource(m) != null) && BreadthExtremeHistory.PeriodError(trend) is string problem)
+            warnings.Add("MarketTrend '" + trend.Name + "' " + problem);
+          if (!metrics.Any(BreadthExtremeHistory.IsMetric)) continue;
           string reason = BreadthExtremeHistory.Incompatibility(trend, interval);
           if (reason != null)
             warnings.Add("MarketTrend '" + trend.Name + "' breadth extremes unavailable. " + reason);
@@ -299,7 +302,7 @@ namespace Core.Helper
         MarketTrendMetrics.VolumeExpansionBreadth, MarketTrendMetrics.StrongVolumeExpansionBreadth, ContextualMarketMetrics.MeanVolumeExpansionExcess,
         MarketTrendMetrics.MedianVolumeExpansionPercentile, MarketTrendMetrics.VolumeExpansionBreadthChangePercentile))
         Range("VolumeExpansionLookback", trend.VolumeExpansionLookback, 1);
-      if (Enabled(MarketTrendMetrics.TopNVolumeShare)) Range("TopNVolumeCount", trend.TopNVolumeCount, 1);
+      if (Enabled(MarketTrendMetrics.TopNVolumeShare) || MarketTrendMetrics.ParseEnabled(trend).Any(m => BreadthExtremeHistory.PeriodSource(m) == MarketTrendMetrics.TopNVolumeShare)) Range("TopNVolumeCount", trend.TopNVolumeCount, 1);
       if (Enabled(MarketTrendMetrics.CorrelationToBTC, MarketTrendMetrics.MeanCorrelationToBTC, MarketTrendMetrics.MedianCorrelationToBTC,
         MarketTrendMetrics.MedianCorrelationToBTCPercentile, MarketTrendMetrics.MedianCorrelationToBTCChangePercentile))
         Range("CorrelationLookback", trend.CorrelationLookback, 3);

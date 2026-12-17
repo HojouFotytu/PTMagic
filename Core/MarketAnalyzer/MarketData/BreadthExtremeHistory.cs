@@ -28,7 +28,24 @@ namespace Core.MarketAnalyzer.MarketData
     }
 
     public static bool IsMetric(string metric) => metric is BreadthExtremeDirection
-      or BreadthExtremeAgeMinutes or BreadthLowAgeMinutes or BreadthHighAgeMinutes;
+      or BreadthExtremeAgeMinutes or BreadthLowAgeMinutes or BreadthHighAgeMinutes
+      or BreadthDistanceFromHigh or BreadthDistanceFromLow;
+
+    public static string PeriodSource(string metric) => metric switch
+    {
+      VolumeConcentrationHighAgeMinutes or VolumeConcentrationLowAgeMinutes or
+        VolumeConcentrationDistanceFromHigh or VolumeConcentrationDistanceFromLow => VolumeConcentration,
+      TopNVolumeShareHighAgeMinutes or TopNVolumeShareLowAgeMinutes or
+        TopNVolumeShareDistanceFromHigh or TopNVolumeShareDistanceFromLow => TopNVolumeShare,
+      _ => null
+    };
+
+    public static bool Recorded(string metric) => IsMetric(metric) || IsMotion(metric) || PeriodSource(metric) != null;
+
+    public static string PeriodError(MarketTrend trend) =>
+      trend.TrendMinutes <= 0 || trend.BreadthExtremeLookbackMinutes <= 0 ||
+      trend.BreadthExtremeLookbackMinutes % trend.TrendMinutes != 0
+        ? "BreadthExtremeLookbackMinutes must cover whole completed trend periods for volume extremes." : null;
 
     public static bool IsMotion(string metric) => metric is BreadthAcceleration
       or BreadthStrengtheningCount or BreadthWeakeningCount;
@@ -107,7 +124,7 @@ namespace Core.MarketAnalyzer.MarketData
     }
 
     private readonly record struct Point(long Close, double Level);
-    internal sealed record Event(long Close, bool Conflict);
+    internal sealed record Event(long Close, bool Conflict, double? Level = null);
     private sealed record Series(string Identity, List<Point> Points, Event High, Event Low);
 
     internal sealed record Reading(Event High, Event Low, string Error)
@@ -119,8 +136,8 @@ namespace Core.MarketAnalyzer.MarketData
         Event latest = (High?.Close ?? 0) > (Low?.Close ?? 0) ? High : Low;
         Event selected = metric switch
         {
-          BreadthHighAgeMinutes => High,
-          BreadthLowAgeMinutes => Low,
+          BreadthHighAgeMinutes or BreadthDistanceFromHigh or VolumeConcentrationHighAgeMinutes or VolumeConcentrationDistanceFromHigh or TopNVolumeShareHighAgeMinutes or TopNVolumeShareDistanceFromHigh => High,
+          BreadthLowAgeMinutes or BreadthDistanceFromLow or VolumeConcentrationLowAgeMinutes or VolumeConcentrationDistanceFromLow or TopNVolumeShareLowAgeMinutes or TopNVolumeShareDistanceFromLow => Low,
           _ => latest
         };
         string reason = Error;
@@ -135,7 +152,12 @@ namespace Core.MarketAnalyzer.MarketData
           else if (selected == null)
           {
             string kind = metric == BreadthHighAgeMinutes ? "high" : metric == BreadthLowAgeMinutes ? "low" : "extreme";
-            reason = "No strict breadth " + kind + " observed since the first complete comparison.";
+            reason = "No strict " + (PeriodSource(metric) ?? "breadth") + " " + kind + " observed since the first complete comparison.";
+          }
+          else if (metric.Contains("DistanceFrom", StringComparison.Ordinal))
+          {
+            if (!selected.Level.HasValue) reason = "Event predates saved levels. Await a new strict event.";
+            else value = breadth.Value - selected.Level;
           }
           else
             value = (breadth.SourceDataTimestampUtc.Value.ToUnixTimeMilliseconds() - selected.Close) / 60000L;
@@ -154,25 +176,29 @@ namespace Core.MarketAnalyzer.MarketData
       Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     internal Reading Observe(MarketTrend trend, string exchange, string quote, TimeSpan interval,
-      DateTimeOffset endpoint, FeatureValueSnapshot breadth)
+      DateTimeOffset endpoint, FeatureValueSnapshot breadth, string source = null, string members = "")
     {
-      string incompatible = Incompatibility(trend, interval);
+      string incompatible = source == null ? Incompatibility(trend, interval) : PeriodError(trend);
       if (incompatible != null) return Reading.Unknown(incompatible);
       if (!breadth.IsValid || breadth.IsStale || breadth.Value is not double value ||
         !double.IsFinite(value) || value < 0 || value > 100 || breadth.SourceDataTimestampUtc != endpoint)
-        return Reading.Unknown("No valid breadth at the closed candle endpoint. " + breadth.InvalidReason);
+        return Reading.Unknown("No valid " + (source ?? "breadth") + " at the closed candle endpoint. " + breadth.InvalidReason);
 
-      int minutes = (int)interval.TotalMinutes;
+      int minutes = source == null ? (int)interval.TotalMinutes : trend.TrendMinutes;
       long step = minutes * 60000L;
       long close = endpoint.ToUnixTimeMilliseconds();
       int required = trend.BreadthExtremeLookbackMinutes / minutes + 1;
       string name = (trend.Name ?? "").ToUpperInvariant();
+      if (source != null)
+        name += "/" + source + "/" + interval.Ticks;
       string identity = Digest(JsonSerializer.Serialize(new
       {
         Version = 2, name, exchange, quote, minutes, trend.TrendMinutes, trend.BreadthExtremeLookbackMinutes,
         trend.TrendCurrency, trend.MaxMarkets, trend.AllowedMarkets, trend.IgnoredMarkets, populationPolicy
       }));
 
+      if (source != null)
+        identity = Digest(identity + "/" + members + "/" + (source == TopNVolumeShare ? trend.TopNVolumeCount : 0));
       try
       {
         Directory.CreateDirectory(directory);
@@ -213,15 +239,15 @@ namespace Core.MarketAnalyzer.MarketData
           if (points.Count == required)
           {
             int direction = Classify(points, value);
-            if (direction > 0) series = series with { High = new Event(close, false) };
-            if (direction < 0) series = series with { Low = new Event(close, false) };
+            if (direction > 0) series = series with { High = new Event(close, false, value) };
+            if (direction < 0) series = series with { Low = new Event(close, false, value) };
           }
           Save(path, series);
         }
 
         if (points.Count < required)
           return Reading.Unknown((damaged ? "Invalid history discarded. " : "") +
-            "Consecutive closed " + minutes + "m breadth readings: " + points.Count + "/" + required + ".");
+            "Consecutive closed " + minutes + "m " + (source ?? "breadth") + " readings: " + points.Count + "/" + required + ".");
         return new Reading(series.High, series.Low, null);
       }
       catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)

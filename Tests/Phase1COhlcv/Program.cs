@@ -18,6 +18,7 @@ internal static partial class Program
     {
       TestATRSeedAndWilder();
       TestAllTrendDurationsAndZeroRange();
+      TestPeriodHistory();
       TestMotion();
       TestActivity();
       TestVolumeExpansion();
@@ -101,6 +102,47 @@ internal static partial class Program
     _passed++;
   }
 
+  private static void TestPeriodHistory()
+  {
+    var dir = System.IO.Directory.CreateTempSubdirectory();
+    try
+    {
+      var store = NewStore();
+      var trend = new MarketTrend { Name = "Distribution", TrendMinutes = 10, TopNVolumeCount = 1,
+        BreadthExtremeLookbackMinutes = 10,
+        Metrics = "VolumeConcentrationHighAgeMinutes,VolumeConcentrationDistanceFromHigh,TopNVolumeShareDistanceFromHigh,TopNVolumeShareLowAgeMinutes" };
+      string[] symbols = { "BTCUSDT", "ETHUSDT" };
+      void Period(int i, int btc)
+      {
+        for (int j = 0; j < 2; j++)
+        {
+          var time = Start.AddMinutes(i * 10 + j * 5);
+          AddSource(store, symbols[0], time, 99, 101, btc);
+          AddSource(store, symbols[1], time, 99, 101, 100 - btc);
+        }
+      }
+      IReadOnlyDictionary<string, FeatureValueSnapshot> Read(int minutes) =>
+        MarketTrendAnalyticsEngine.Calculate(trend, symbols, Array.Empty<string>(), store,
+          Interval, Start.AddMinutes(minutes).AddSeconds(1), breadthHistory: new BreadthExtremeHistory(dir.FullName)).MarketMetrics;
+      Period(0, 50);
+      Invalid(Read(10)["VolumeConcentrationHighAgeMinutes"], "First period");
+      Period(1, 80);
+      Near(Read(20)["VolumeConcentrationHighAgeMinutes"], 0, "New high");
+      Period(2, 80);
+      Near(Read(25)["VolumeConcentrationHighAgeMinutes"], 0, "Mid-period read");
+      Near(Read(30)["VolumeConcentrationHighAgeMinutes"], 10, "Tie preserves high");
+      Period(3, 60);
+      var result = Read(40);
+      Near(result["VolumeConcentrationDistanceFromHigh"], -16, "Index difference");
+      Near(result["TopNVolumeShareDistanceFromHigh"], -20, "Share difference");
+      Near(result["TopNVolumeShareLowAgeMinutes"], 0, "Independent low");
+      Period(4, 50); Period(5, 60);
+      Invalid(Read(60)["VolumeConcentrationDistanceFromHigh"], "Gap resets comparison");
+      _passed++;
+    }
+    finally { dir.Delete(true); }
+  }
+
   private static void TestMotion()
   {
     var dir = System.IO.Directory.CreateTempSubdirectory();
@@ -135,6 +177,7 @@ internal static partial class Program
       Add(5, 1); Near(Read(5)["BreadthWeakeningCount"], 1, "First decline");
       Add(6, 0); Invalid(Read(6, 3)["BreadthWeakeningCount"], "Changed population");
       Add(7, 1); Add(8, 2); Invalid(Read(8, 3)["BreadthStrengtheningCount"], "Interrupted observations");
+      _passed++;
     }
     finally { dir.Delete(true); }
   }
@@ -161,6 +204,7 @@ internal static partial class Program
     Invalid(Read(40).GlobalMetrics["MedianTradeCountExpansion"], "Zero baseline");
     Bar(9, 2, 10);
     Invalid(Read(50).GlobalMetrics["MedianTradeCountExpansion"], "Missing candle");
+    _passed++;
   }
 
   private static void TestVolumeExpansion()

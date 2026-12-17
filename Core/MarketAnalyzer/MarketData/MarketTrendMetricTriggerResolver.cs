@@ -147,7 +147,10 @@ namespace Core.MarketAnalyzer.MarketData
       string metricName = MarketTrendMetrics.Normalize(metric);
       if (BreadthExtremeHistory.IsMotion(metricName)) return metricName == MarketTrendMetrics.BreadthAcceleration ? " pp" : " changes";
       if (metricName == MarketTrendMetrics.BreadthExtremeDirection) return "";
-      if (BreadthExtremeHistory.IsMetric(metricName)) return " min";
+      if (BreadthExtremeHistory.Recorded(metricName))
+        return metricName.Contains("DistanceFrom", StringComparison.Ordinal)
+          ? BreadthExtremeHistory.PeriodSource(metricName) == MarketTrendMetrics.VolumeConcentration ? " index" : " pp"
+          : " min";
       if (ContextualMarketMetrics.IsProjectedFunding(metricName)) return "x";
       if (ContextualMarketMetrics.IsFunding(metricName)) return " pp/day";
       if (metricName == ContextualMarketMetrics.MeanBuyerImbalanceExcess || metricName == ContextualMarketMetrics.MeanVolumeExpansionExcess) return "";
@@ -220,6 +223,8 @@ namespace Core.MarketAnalyzer.MarketData
 
       var interval = MarketTrendTimeframe.SourceInterval(configuration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
       string incompatible = MarketTrendTimeframe.Incompatibility(marketTrend, interval);
+      if (incompatible == null && BreadthExtremeHistory.PeriodSource(normalizedMetric) != null)
+        incompatible = BreadthExtremeHistory.PeriodError(marketTrend);
       if (incompatible == null && BreadthExtremeHistory.IsMetric(normalizedMetric))
         incompatible = BreadthExtremeHistory.Incompatibility(marketTrend, interval);
       if (incompatible != null)
@@ -238,9 +243,9 @@ namespace Core.MarketAnalyzer.MarketData
         return false;
       }
 
-      if ((BreadthExtremeHistory.IsMotion(normalizedMetric) || BreadthExtremeHistory.IsMetric(normalizedMetric)) && MarketTrendDeltaSelection.IsDelta(relation))
+      if (BreadthExtremeHistory.Recorded(normalizedMetric) && MarketTrendDeltaSelection.IsDelta(relation))
       {
-        error = normalizedMetric + " is a recorded breadth event. Use its current value without Delta.";
+        error = normalizedMetric + " uses recorded history. Use its current value without Delta.";
         return false;
       }
 

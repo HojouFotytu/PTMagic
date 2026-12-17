@@ -54,12 +54,12 @@ internal static class Program
   private static void MetricRegistry()
   {
     string[] names = MarketTrendMetrics.Names.ToArray();
-    Check(names.Length == 101 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 101, "Registry must have 101 distinct metrics.");
+    Check(names.Length == 111 && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 111, "Registry must have 111 distinct metrics.");
     int global = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       (scope == MarketTrendMetricScope.Both || scope == MarketTrendMetricScope.Global));
     int assetOnly = names.Count(name => MarketTrendMetrics.TryGetScope(name, out var scope) &&
       scope == MarketTrendMetricScope.Asset);
-    Check(global == 76 && assetOnly == 25 &&
+    Check(global == 86 && assetOnly == 25 &&
       MarketTrendMetrics.TryGetScope(MarketTrendMetrics.PricePathEfficiency, out var pathScope) &&
       pathScope == MarketTrendMetricScope.Asset &&
       MarketTrendMetrics.TryGetScope("TradeCountExpansion", out var countScope) && countScope == MarketTrendMetricScope.Asset &&
@@ -92,7 +92,7 @@ internal static class Program
       names.Contains(MarketTrendMetrics.SellerFlowPriceConfirmationVolumeShare) &&
       names.Contains(MarketTrendMetrics.BuyerFlowPriceDivergenceVolumeShare) &&
       names.Contains(MarketTrendMetrics.SellerFlowPriceDivergenceVolumeShare), "Wrong retained metric scope.");
-    Passed("101-metric catalogue: 76 global-capable and 25 asset-only");
+    Passed("111-metric catalogue: 86 global-capable and 25 asset-only");
   }
 
   private static readonly Uri Large = new Uri(BinanceFuturesFundingClient.HistoryUrl(null,

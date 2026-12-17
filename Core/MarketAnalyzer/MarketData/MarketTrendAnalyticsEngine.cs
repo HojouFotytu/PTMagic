@@ -302,6 +302,9 @@ namespace Core.MarketAnalyzer.MarketData
       if (medianReturnInAtr || Requested(MarketTrendMetrics.MedianATRPRatioToPrior) || Requested(MarketTrendMetrics.DrawdownSizeInATR) || Requested(MarketTrendMetrics.RallySizeInATR))
         ohlcvMetrics.Add(MarketTrendMetrics.MedianATRP);
       if (assetReturnInAtr || relativeReturnInAtr) ohlcvMetrics.Add(MarketTrendMetrics.ATRP);
+      var periods = enabledMetrics.GroupBy(BreadthExtremeHistory.PeriodSource)
+        .Where(group => group.Key != null).ToArray();
+      foreach (var group in periods) ohlcvMetrics.Add(group.Key);
       if (MarketTrendPhase1CEngine.HasMetrics(ohlcvMetrics))
       {
         Phase1CFeatureResult phase1c = MarketTrendPhase1CEngine.Calculate(
@@ -313,6 +316,16 @@ namespace Core.MarketAnalyzer.MarketData
         foreach (KeyValuePair<string, FeatureValueSnapshot> feature in phase1c.GlobalMetrics)
         {
           marketMetrics[feature.Key] = feature.Value;
+        }
+        foreach (var group in periods)
+        {
+          var level = marketMetrics[group.Key];
+          var endpoint = GetExpectedClosedCandleCloseTime(calculatedAtUtc, TimeSpan.FromMinutes(marketTrend.TrendMinutes));
+          var reading = breadthHistory?.Observe(marketTrend, exchangeName, quote, interval, endpoint,
+            level, group.Key, string.Join(",", globalUniverse.OrderBy(s => s, StringComparer.OrdinalIgnoreCase)))
+            ?? BreadthExtremeHistory.Reading.Unknown("Requires recorded volume history.");
+          foreach (string key in group) marketMetrics[key] = reading.Feature(key, level);
+          if (!Requested(group.Key)) marketMetrics.Remove(group.Key);
         }
         if (medianReturnInAtr)
         {

@@ -175,13 +175,15 @@ namespace Core.MarketAnalyzer.MarketData
           basis = trend.CorrelationLookback + " synchronized simple returns require " +
             ((long)trend.CorrelationLookback + 1) + " close endpoints and every source candle between them, for asset and BTC.";
         }
-        else if (metric == MarketTrendMetrics.VolumeConcentration || metric == MarketTrendMetrics.TopNVolumeShare ||
+        else if (BreadthExtremeHistory.PeriodSource(metric) != null || metric == MarketTrendMetrics.VolumeConcentration || metric == MarketTrendMetrics.TopNVolumeShare ||
           metric == MarketTrendMetrics.BTCVolumeShare || metric == MarketTrendMetrics.BTCETHVolumeShare)
         {
           alignedTrendPeriods = true;
           windowPeriods = 2;
           minimumSourceCount = 2 * trendSourceCount;
           basis = "One complete UTC quote-volume period plus one immediately preceding comparable period for missing-volume coverage estimation (90% count and economic coverage).";
+          if (BreadthExtremeHistory.PeriodSource(metric) != null)
+            basis += " Record once per completed trend period over " + trend.BreadthExtremeLookbackMinutes + " minutes.";
         }
         else if (ContextualMarketMetrics.IsTaker(metric) || TakerFlowFeatureEngine.IsMetric(metric) ||
           TakerFlowFeatureEngine.IsGlobalMetric(metric))
