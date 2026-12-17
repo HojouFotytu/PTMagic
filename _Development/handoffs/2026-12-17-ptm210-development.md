@@ -2,12 +2,21 @@
 
 [Current stage, test results and next step](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/main/handoffs/2026-12-17-ptm210-development.md)
 
-**17 December 2026 · KST**  
-**Scope** — PTMagic Core, Analyzer, Monitor and regression tests. This is a proposed work order. Leave trading strategies, presets, deployment scripts and running bots unchanged.
+**17 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
 
-**First task — reproduce the funding quota gap offline.** Send two simulated PTM processes through the funding limiter with `limit=1000`. With no other consumers and PTM’s existing 80% policy, the 81st request across both processes within five minutes must wait. The [current test](https://github.com/HojouFotytu/PTMagic/blob/1df6173165097e261dcd91adcfa8abb6a0a39aef/Tests/Phase2AdaptiveAcquisition/Program.cs#L85) uses a URL without a page size and checks only one process. It cannot detect this failure.
+## Development through stage 5
 
-## Recommended work order
+[Run 54](https://github.com/HojouFotytu/PTMagic/actions/runs/49982849892) built the solution without warnings or errors and passed 415 offline groups. No deployment or live testing. The two-process simulation admitted 80 of 120 large funding requests in five minutes. Both processes must share a local state directory. Check combined IP usage and candle timing on both instances before rollout.
+
+1. [Binance request accounting](https://github.com/HojouFotytu/PTMagic/commit/382148c58409e0242b8a048809af1f96f3bf8456)
+2. [Funding quota by page size](https://github.com/HojouFotytu/PTMagic/commit/13ff95fa08f2074a1c2e3dd276ee735880c71de7)
+3. [Local cross-process Binance coordination](https://github.com/HojouFotytu/PTMagic/commit/75a0bbcf22aae3a4504ad4e736915fb6cfd14f11)
+4. [UTC candle scheduling and latency](https://github.com/HojouFotytu/PTMagic/commit/9d98ca5a395ce44dca633ed5a24c9f5936b38401)
+5. [Nested trigger voting](https://github.com/HojouFotytu/PTMagic/commit/935c8fdfb098afc69b24570fe9fe4876d89c93ac)
+
+**Resume at stage 6 with Medium effort.** Derive trade-count expansion and average trade-size change from cached, completed candles. Compare outgoing requests with the same cache and retention before and after the change. Commit each stage and update the [rolling handoff](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/main/handoffs/2026-12-17-ptm210-development.md) with the tested commit, result and next step.
+
+## Original plan and acceptance criteria
 
 Priority comes first. Within a priority, easier work goes first unless there is a dependency. Effort includes regression tests. Small means one focused change, medium spans a few components, and large involves coordination or persistent state.
 
@@ -92,7 +101,7 @@ The same two cold requests can cost different amounts. Moving to 3m also adds ab
 
 **Defer new feeds.** Premium-index candles would add separate symbol requests. Keep open interest and trader positioning removed under D-053. Reconsider a new feed only after demonstrating information missing from existing metrics and budgeting combined cold, warm and recovery demand for the actual population. Preserve coverage requirements.
 
-## Baseline for the next developer
+## Original baseline
 
 - Work on [HojouFotytu/PTMagic · phase1/market-data-foundation](https://github.com/HojouFotytu/PTMagic/tree/phase1/market-data-foundation), reviewed at [`1df6173`](https://github.com/HojouFotytu/PTMagic/commit/1df6173165097e261dcd91adcfa8abb6a0a39aef). [Run 49](https://github.com/HojouFotytu/PTMagic/actions/runs/49743763819/job/153238359235) built the .NET 10 solution with zero errors or warnings and passed 381 offline groups. The registry has 94 names, including derived variants (71 Global-capable and 23 asset-only). Server binaries and live behavior remain unverified.
 - Verify the deployed Core and Monitor identities before comparing timings. A December 16 Windows Monitor build failed while the running Monitor held `Core.dll`. The [December 16 changelog](https://github.com/HojouFotytu/PTMagic/blob/1df6173165097e261dcd91adcfa8abb6a0a39aef/CHANGELOG-2.10.md#L7) records a warning-only watchdog. Preserve the last acknowledged configuration during a stall and test actual incomplete analysis separately.
