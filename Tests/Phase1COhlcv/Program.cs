@@ -18,6 +18,7 @@ internal static partial class Program
     {
       TestATRSeedAndWilder();
       TestAllTrendDurationsAndZeroRange();
+      TestActivity();
       TestVolumeExpansion();
       TestPartialPeriodExcluded();
       TestMissingSourceCandleFailsClosed();
@@ -97,6 +98,30 @@ internal static partial class Program
       Start.AddMinutes(150).AddSeconds(1), needATR: true, needExpansion: false).ATRP;
     Near(zeroATR, 0.0, "Zero true range is a valid ATRP value");
     _passed++;
+  }
+
+  private static void TestActivity()
+  {
+    var store = NewStore();
+    string[] symbols = { "TESTUSDT" };
+    var trend = new MarketTrend { TrendMinutes = 10, VolumeExpansionLookback = 1,
+      Metrics = "TradeCountExpansion,AverageTradeSizeChange,MedianTradeCountExpansion,MedianAverageTradeSizeChange" };
+    Phase1CFeatureResult Read(int minutes) => MarketTrendPhase1CEngine.Calculate(trend,
+      MarketTrendMetrics.ParseEnabled(trend), symbols, symbols, store, Interval, Start.AddMinutes(minutes).AddSeconds(1));
+    void Bar(int i, int count, double quote) => AddSource(store, symbols[0], Start.AddMinutes(i * 5), 99, 101, quote, count);
+    Bar(0, 1, 10); Bar(1, 3, 30); Bar(2, 1, 50); Bar(3, 7, 70);
+    var r = Read(20);
+    Near(r.AssetMetrics[symbols[0]]["TradeCountExpansion"], 2, "Trade count expansion");
+    Near(r.GlobalMetrics["MedianTradeCountExpansion"], 2, "Global trade count");
+    Near(r.AssetMetrics[symbols[0]]["AverageTradeSizeChange"], 50, "Ratio of sums");
+    Near(r.GlobalMetrics["MedianAverageTradeSizeChange"], 50, "Median size change");
+    Bar(4, 0, 0); Bar(5, 0, 0);
+    Near(Read(30).GlobalMetrics["MedianTradeCountExpansion"], 0, "Verified zero trades");
+    Invalid(Read(30).GlobalMetrics["MedianAverageTradeSizeChange"], "No trades have no average");
+    Bar(6, 2, 10); Bar(7, 2, 10);
+    Invalid(Read(40).GlobalMetrics["MedianTradeCountExpansion"], "Zero baseline");
+    Bar(9, 2, 10);
+    Invalid(Read(50).GlobalMetrics["MedianTradeCountExpansion"], "Missing candle");
   }
 
   private static void TestVolumeExpansion()
@@ -1374,7 +1399,7 @@ internal static partial class Program
   }
 
   private static void AddSource(MarketDataStore store, string symbol,
-    DateTimeOffset open, double low, double high, double quote)
+    DateTimeOffset open, double low, double high, double quote, int trades = 1)
   {
     store.UpsertCandle(new MarketCandle
     {
@@ -1383,7 +1408,7 @@ internal static partial class Program
       OpenTimeUtc = open,
       CloseTimeUtc = open.AddMinutes(5).AddMilliseconds(-1),
       Open = 100, High = high, Low = low, Close = 100,
-      BaseVolume = quote, QuoteVolume = quote, TradeCount = 1,
+      BaseVolume = quote, QuoteVolume = quote, TradeCount = trades,
       IsClosed = true
     });
   }

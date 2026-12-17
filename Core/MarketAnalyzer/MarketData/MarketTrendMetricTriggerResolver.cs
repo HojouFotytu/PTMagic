@@ -166,7 +166,8 @@ namespace Core.MarketAnalyzer.MarketData
       {
         return "";
       }
-      if (metricName == MarketTrendMetrics.VolumeExpansion || metricName == MarketTrendMetrics.MedianVolumeExpansion)
+      if (metricName == MarketTrendMetrics.TradeCountExpansion || metricName == MarketTrendMetrics.MedianTradeCountExpansion ||
+          metricName == MarketTrendMetrics.VolumeExpansion || metricName == MarketTrendMetrics.MedianVolumeExpansion)
       {
         return "x";
       }

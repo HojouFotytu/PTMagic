@@ -9,6 +9,8 @@ namespace Core.MarketAnalyzer.MarketData
   /// </summary>
   public sealed class TrendPeriodFeatures
   {
+    public FeatureValueSnapshot TradeCountExpansion { get; init; }
+    public FeatureValueSnapshot AverageTradeSizeChange { get; init; }
     public FeatureValueSnapshot ATRP { get; init; }
     public FeatureValueSnapshot VolumeExpansion { get; init; }
     public FeatureValueSnapshot LastQuoteVolume { get; init; }
@@ -25,17 +27,18 @@ namespace Core.MarketAnalyzer.MarketData
       public readonly double High;
       public readonly double Low;
       public readonly double Close;
-      public readonly double QuoteVolume;
+      public readonly double QuoteVolume, Trades;
       public readonly DateTimeOffset CloseTimeUtc;
 
       public TrendBar(double open, double high, double low, double close,
-        double quoteVolume, DateTimeOffset closeTimeUtc)
+        double quoteVolume, double trades, DateTimeOffset closeTimeUtc)
       {
         Open = open;
         High = high;
         Low = low;
         Close = close;
         QuoteVolume = quoteVolume;
+        Trades = trades;
         CloseTimeUtc = closeTimeUtc;
       }
     }
@@ -48,9 +51,9 @@ namespace Core.MarketAnalyzer.MarketData
       int volumeLookback = DefaultVolumeLookback,
       bool needATR = true,
       bool needVolumeExpansion = true,
-      bool needLastVolume = true)
+      bool needLastVolume = true, bool needCount = false, bool needSize = false)
     {
-      if (!needATR && !needVolumeExpansion && !needLastVolume)
+      if (!needCount && !needSize && !needATR && !needVolumeExpansion && !needLastVolume)
       {
         return new TrendPeriodFeatures();
       }
@@ -68,7 +71,7 @@ namespace Core.MarketAnalyzer.MarketData
       {
         configurationError = "ATRPeriod must be between 1 and 1000.";
       }
-      else if (needVolumeExpansion && (volumeLookback < 1 || volumeLookback > 1000))
+      else if ((needCount || needVolumeExpansion) && (volumeLookback < 1 || volumeLookback > 1000))
       {
         configurationError = "VolumeExpansionLookback must be between 1 and 1000.";
       }
@@ -105,7 +108,8 @@ namespace Core.MarketAnalyzer.MarketData
       // Stop at the first incomplete period. Earlier history is not
       // permitted to bridge a missing source candle in the active window.
       int barsToCheck = needATR ? sourceCount : 0;
-      if (needVolumeExpansion)
+      if (needSize) barsToCheck = Math.Max(2, barsToCheck);
+      if (needVolumeExpansion || needCount)
       {
         barsToCheck = Math.Max(barsToCheck, volumeLookback + 1);
       }
@@ -195,8 +199,26 @@ namespace Core.MarketAnalyzer.MarketData
         }
       }
 
+      FeatureValueSnapshot Activity(bool size)
+      {
+        int required = size ? 2 : volumeLookback + 1;
+        if (barsNewestFirst.Count < required)
+          return Invalid(asOfUtc, barsNewestFirst.Count, "Incomplete trade history for " + required + " periods.", false);
+        var current = barsNewestFirst[0];
+        double priorTrades = 0;
+        for (int i = 1; i < required; i++) priorTrades += barsNewestFirst[i].Trades;
+        double value = size
+          ? 100 * ((current.QuoteVolume / current.Trades) / (barsNewestFirst[1].QuoteVolume / priorTrades) - 1)
+          : current.Trades / (priorTrades / volumeLookback);
+        return priorTrades > 0 && double.IsFinite(value)
+          ? Valid(value, asOfUtc, expectedCloseUtc, required)
+          : Invalid(asOfUtc, required, "Missing or inconsistent trades, zero baseline or undefined trade size.", false);
+      }
+
       return new TrendPeriodFeatures
       {
+        TradeCountExpansion = needCount ? Activity(false) : null,
+        AverageTradeSizeChange = needSize ? Activity(true) : null,
         ATRP = atrp,
         VolumeExpansion = expansion,
         LastQuoteVolume = lastVolume
@@ -226,6 +248,7 @@ namespace Core.MarketAnalyzer.MarketData
       }
 
       int samples = checked((int)(periodMs / baseMs));
+      double trades = 0;
       double open = 0, close = 0, high = double.NegativeInfinity,
         low = double.PositiveInfinity, quoteVolume = 0;
       for (int i = 0; i < samples; i++)
@@ -250,6 +273,8 @@ namespace Core.MarketAnalyzer.MarketData
         high = Math.Max(high, candle.High);
         low = Math.Min(low, candle.Low);
         quoteVolume += candle.QuoteVolume;
+        trades += candle.TradeCount < 0 || (candle.TradeCount == 0 && (candle.QuoteVolume != 0 || candle.BaseVolume != 0))
+          || (candle.TradeCount > 0 && candle.QuoteVolume == 0) ? double.NaN : candle.TradeCount;
       }
 
       if (!double.IsFinite(quoteVolume) || quoteVolume < 0)
@@ -257,7 +282,7 @@ namespace Core.MarketAnalyzer.MarketData
         return false;
       }
 
-      result = new TrendBar(open, high, low, close, quoteVolume, targetCloseUtc);
+      result = new TrendBar(open, high, low, close, quoteVolume, trades, targetCloseUtc);
       return true;
     }
 
@@ -294,6 +319,8 @@ namespace Core.MarketAnalyzer.MarketData
     {
       return new TrendPeriodFeatures
       {
+        TradeCountExpansion = Invalid(when, count, reason, stale),
+        AverageTradeSizeChange = Invalid(when, count, reason, stale),
         ATRP = atr ? Invalid(when, count, reason, stale) : null,
         VolumeExpansion = expansion ? Invalid(when, count, reason, stale) : null,
         LastQuoteVolume = volume ? Invalid(when, count, reason, stale) : null

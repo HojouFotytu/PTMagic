@@ -70,6 +70,10 @@ namespace Core.MarketAnalyzer.MarketData
     public const string ATRP = "ATRP";
     public const string MedianATRP = "MedianATRP";
     public const string VolatilityBreadth = "VolatilityBreadth";
+    public const string TradeCountExpansion = "TradeCountExpansion";
+    public const string MedianTradeCountExpansion = "MedianTradeCountExpansion";
+    public const string AverageTradeSizeChange = "AverageTradeSizeChange";
+    public const string MedianAverageTradeSizeChange = "MedianAverageTradeSizeChange";
     public const string VolumeExpansion = "VolumeExpansion";
     public const string MedianVolumeExpansion = "MedianVolumeExpansion";
     public const string VolumeExpansionBreadth = "VolumeExpansionBreadth";
@@ -170,6 +174,10 @@ namespace Core.MarketAnalyzer.MarketData
         [ATRP] = MarketTrendMetricScope.Asset,
         [MedianATRP] = MarketTrendMetricScope.Global,
         [VolatilityBreadth] = MarketTrendMetricScope.Global,
+        [TradeCountExpansion] = MarketTrendMetricScope.Asset,
+        [MedianTradeCountExpansion] = MarketTrendMetricScope.Global,
+        [AverageTradeSizeChange] = MarketTrendMetricScope.Asset,
+        [MedianAverageTradeSizeChange] = MarketTrendMetricScope.Global,
         [VolumeExpansion] = MarketTrendMetricScope.Asset,
         [MedianVolumeExpansion] = MarketTrendMetricScope.Global,
         [VolumeExpansionBreadth] = MarketTrendMetricScope.Global,

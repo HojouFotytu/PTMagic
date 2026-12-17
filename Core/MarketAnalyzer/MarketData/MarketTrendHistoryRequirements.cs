@@ -148,13 +148,21 @@ namespace Core.MarketAnalyzer.MarketData
           else if (metric == MarketTrendMetrics.MedianReturnInATR || metric == MarketTrendMetrics.ReturnInATR || metric == MarketTrendMetrics.RelativeStrengthInATR)
             basis += " The signed rolling return requires the exact current and TrendMinutes-earlier source closes.";
         }
-        else if (metric == MarketTrendMetrics.VolumeExpansion || metric == MarketTrendMetrics.MedianVolumeExpansion ||
+        else if (metric == MarketTrendMetrics.AverageTradeSizeChange || metric == MarketTrendMetrics.MedianAverageTradeSizeChange)
+        {
+          alignedTrendPeriods = true;
+          windowPeriods = 2;
+          minimumSourceCount = 2 * trendSourceCount;
+          basis = "Two complete UTC periods of quote volume and trade counts.";
+        }
+        else if (metric == MarketTrendMetrics.TradeCountExpansion || metric == MarketTrendMetrics.MedianTradeCountExpansion ||
+          metric == MarketTrendMetrics.VolumeExpansion || metric == MarketTrendMetrics.MedianVolumeExpansion ||
           metric == ContextualMarketMetrics.MeanVolumeExpansionExcess || metric == MarketTrendMetrics.VolumeExpansionBreadth || metric == MarketTrendMetrics.StrongVolumeExpansionBreadth)
         {
           alignedTrendPeriods = true;
           windowPeriods = (long)trend.VolumeExpansionLookback + 1;
           minimumSourceCount = windowPeriods * trendSourceCount;
-          basis = "Current complete trend period plus " + trend.VolumeExpansionLookback + " prior complete volume periods.";
+          basis = "Current complete trend period plus " + trend.VolumeExpansionLookback + " prior complete activity periods.";
         }
         else if (metric == MarketTrendMetrics.CorrelationToBTC || metric == MarketTrendMetrics.MeanCorrelationToBTC ||
           metric == MarketTrendMetrics.MedianCorrelationToBTC)

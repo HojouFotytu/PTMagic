@@ -294,7 +294,8 @@ namespace Core.Helper
           ContextualMarketMetrics.ProjectedFundingCostInPriorATR, ContextualMarketMetrics.MedianProjectedFundingCostInPriorATR,
           MarketTrendMetrics.DrawdownSizeInATR, MarketTrendMetrics.RallySizeInATR))
         Range("ATRPeriod", trend.ATRPeriod, 1);
-      if (Enabled(MarketTrendMetrics.VolumeExpansion, MarketTrendMetrics.MedianVolumeExpansion,
+      if (Enabled(MarketTrendMetrics.TradeCountExpansion, MarketTrendMetrics.MedianTradeCountExpansion,
+        MarketTrendMetrics.VolumeExpansion, MarketTrendMetrics.MedianVolumeExpansion,
         MarketTrendMetrics.VolumeExpansionBreadth, MarketTrendMetrics.StrongVolumeExpansionBreadth, ContextualMarketMetrics.MeanVolumeExpansionExcess,
         MarketTrendMetrics.MedianVolumeExpansionPercentile, MarketTrendMetrics.VolumeExpansionBreadthChangePercentile))
         Range("VolumeExpansionLookback", trend.VolumeExpansionLookback, 1);

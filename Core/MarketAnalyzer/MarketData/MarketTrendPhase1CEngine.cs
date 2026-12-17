@@ -23,6 +23,8 @@ namespace Core.MarketAnalyzer.MarketData
     public static readonly string[] Metrics =
     {
       MarketTrendMetrics.ATRP, MarketTrendMetrics.MedianATRP, MarketTrendMetrics.VolatilityBreadth,
+      MarketTrendMetrics.TradeCountExpansion, MarketTrendMetrics.MedianTradeCountExpansion,
+      MarketTrendMetrics.AverageTradeSizeChange, MarketTrendMetrics.MedianAverageTradeSizeChange,
       MarketTrendMetrics.VolumeExpansion, MarketTrendMetrics.MedianVolumeExpansion,
       MarketTrendMetrics.VolumeExpansionBreadth, MarketTrendMetrics.StrongVolumeExpansionBreadth,
       MarketTrendMetrics.VolumeConcentration, MarketTrendMetrics.TopNVolumeShare,
@@ -57,6 +59,10 @@ namespace Core.MarketAnalyzer.MarketData
       bool topShare = active.Contains(MarketTrendMetrics.TopNVolumeShare);
       bool btcShare = active.Contains(MarketTrendMetrics.BTCVolumeShare);
       bool btcEthShare = active.Contains(MarketTrendMetrics.BTCETHVolumeShare);
+      bool globalCount = active.Contains(MarketTrendMetrics.MedianTradeCountExpansion);
+      bool globalSize = active.Contains(MarketTrendMetrics.MedianAverageTradeSizeChange);
+      bool assetCount = active.Contains(MarketTrendMetrics.TradeCountExpansion);
+      bool assetSize = active.Contains(MarketTrendMetrics.AverageTradeSizeChange);
       bool globalATR = medianATR || volatilityBreadth;
       bool globalExpansion = medianVolume || volumeBreadth || strongVolumeBreadth;
       bool globalVolume = volumeHHI || topShare || btcShare || btcEthShare;
@@ -66,11 +72,11 @@ namespace Core.MarketAnalyzer.MarketData
       HashSet<string> globalSet = new HashSet<string>(global, StringComparer.OrdinalIgnoreCase);
       HashSet<string> assetSet = new HashSet<string>(asset, StringComparer.OrdinalIgnoreCase);
       HashSet<string> all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-      if (globalATR || globalExpansion || globalVolume)
+      if (globalCount || globalSize || globalATR || globalExpansion || globalVolume)
       {
         all.UnionWith(global);
       }
-      if (assetATR || assetExpansion)
+      if (assetCount || assetSize || assetATR || assetExpansion)
       {
         all.UnionWith(asset);
       }
@@ -91,12 +97,21 @@ namespace Core.MarketAnalyzer.MarketData
           trend.VolumeExpansionLookback,
           needATR,
           needExpansion,
-          needVolume);
+          needVolume,
+          (isGlobal && globalCount) || (isAsset && assetCount),
+          (isGlobal && globalSize) || (isAsset && assetSize));
       }
 
       Dictionary<string, FeatureValueSnapshot> marketResults =
         new Dictionary<string, FeatureValueSnapshot>(StringComparer.OrdinalIgnoreCase);
 
+      void PublishMedian(string name, Func<TrendPeriodFeatures, FeatureValueSnapshot> select)
+      {
+        var values = AvailableFeatures(global, features, select);
+        marketResults[name] = MarketMetricCoverage.Apply(Median(values, asOfUtc, name), values.Count, global.Length, asOfUtc);
+      }
+      if (globalCount) PublishMedian(MarketTrendMetrics.MedianTradeCountExpansion, f => f.TradeCountExpansion);
+      if (globalSize) PublishMedian(MarketTrendMetrics.MedianAverageTradeSizeChange, f => f.AverageTradeSizeChange);
       List<FeatureValueSnapshot> atrValues = globalATR
         ? AvailableFeatures(global, features, item => item.ATRP)
         : new List<FeatureValueSnapshot>();
@@ -153,11 +168,13 @@ namespace Core.MarketAnalyzer.MarketData
       {
         bool publishATR = assetATR || (globalATR && globalSet.Contains(symbol));
         bool publishExpansion = assetExpansion || (globalExpansion && globalSet.Contains(symbol));
-        if ((!publishATR && !publishExpansion) ||
+        if ((!assetSize && !assetCount && !publishATR && !publishExpansion) ||
             !features.TryGetValue(symbol, out TrendPeriodFeatures calculated))
           continue;
         Dictionary<string, FeatureValueSnapshot> symbolResults =
           new Dictionary<string, FeatureValueSnapshot>(StringComparer.OrdinalIgnoreCase);
+        if (assetCount) symbolResults[MarketTrendMetrics.TradeCountExpansion] = calculated.TradeCountExpansion;
+        if (assetSize) symbolResults[MarketTrendMetrics.AverageTradeSizeChange] = calculated.AverageTradeSizeChange;
         if (publishATR) symbolResults[MarketTrendMetrics.ATRP] = calculated.ATRP;
         if (publishExpansion) symbolResults[MarketTrendMetrics.VolumeExpansion] = calculated.VolumeExpansion;
         assetResults[symbol] = new ReadOnlyDictionary<string, FeatureValueSnapshot>(symbolResults);
