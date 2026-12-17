@@ -4,7 +4,7 @@
 
 **17 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
 
-## Development through stage 9
+## Development through stage 10 assessment
 
 [Run 58](https://github.com/HojouFotytu/PTMagic/actions/runs/49984695949) built the solution without warnings or errors and passed 418 offline groups. No deployment or live testing. The two-process simulation admitted 80 of 120 large funding requests in five minutes. Both processes must share a local state directory. Check combined IP usage and candle timing on both instances before rollout.
 
@@ -17,8 +17,9 @@
 7. [Breadth acceleration and consecutive changes](https://github.com/HojouFotytu/PTMagic/commit/acd63e1bf4dc37cf4d15355bfb7c8741d5a3ecfa)
 8. [Track volume extremes at completed trend boundaries](https://github.com/HojouFotytu/PTMagic/commit/66975c09b15a976a5229e7342d6b9cdf111faa6f)
 9. [Compare 5m and 3m on matched one-minute history](../replay/README.md)
+10. [Binance feed value and shared-IP budget](../binance/README.md)
 
-**Stage 10 remains on hold.** Keep 5m as the baseline. The replay found more brief switches at 3m and modeled 67% more warm refreshes. Review combined IP peaks and actual delivery times before reconsidering the interval. Additional feeds need an independent data requirement and a shared request budget. Commit each stage and update the rolling handoff above.
+**Stage 10 assessment complete.** Keep new feeds off. The sample showed staggered refreshes and no usable IP weight headers. Under coincident warm refreshes and a maximum data-sync run, 602 weight units remain for both PT bots and other traffic at the 80% target. Verify peak usage and test incremental value on matched historical data before implementing any collector. Keep the 5m baseline and D-053 exclusions. Commit each stage and update the rolling handoff above.
 
 ## Original plan and acceptance criteria
 
