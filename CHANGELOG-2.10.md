@@ -1,19 +1,5 @@
 # PTMagic 2.10 — Cumulative release changes
 
-## 2.10 at a glance
-
-- **Candle source.** `CandleIntervalMinutes` selects 3m or 5m candles and defaults to 5m. `IntervalMinutes` sets the raid schedule independently. Only the selected cache refreshes. Exchange trends require a positive duration divisible by the candle interval.
-- **Breadth.** Each trend can track the most recent high or low and the age of each event. `BreadthExtremeLookbackMinutes` defaults to 1,440. The history uses existing candles.
-- **Delivery.** Failed transfers remain pending. A stalled analysis raises a warning and preserves the last acknowledged configuration. Completed raids evaluate incomplete data separately.
-- **Monitor.** Core and Monitor share a file lock for Analyzer state. Log and data downloads support multipart ZIP files.
-
-[Architecture](_Development/ARCHITECTURE.md) · [Build and test](_Development/README.md)
-
-<details>
-<summary>Detailed release notes and verification history</summary>
-
-Newer entries supersede earlier descriptions of the same behavior.
-
 ## December 16, 2026 — Test project builds
 
 Monitor settings tests use the referenced Monitor assembly directly, eliminating duplicate configuration types. The OHLCV, PriceTrend migration and SMS summary tests now handle nullable inputs and missing results explicitly. Build `PTMagic.sln` to compile Core, PTMagic and Monitor independently of any other repositories open in the editor.
@@ -978,5 +964,3 @@ Configured runtime acceptance remains distinct: current-binary completed raids, 
 [development-settings]: https://github.com/HojouFotytu/PTMagic/blob/phase1/market-data-foundation/_Development/DevSettings/settings.general.json
 [source-cleanup]: https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/ad4029c858931384206413c966ce737f356d7623/updates/2026-11-04-cmc-legacy-pricetrend-cleanup.md
 [validation]: https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/ad4029c858931384206413c966ce737f356d7623/updates/2026-11-07-completed-harness-validation.md
-
-</details>

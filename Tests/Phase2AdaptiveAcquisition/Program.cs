@@ -27,6 +27,7 @@ internal static class Program
     try
     {
       MetricRegistry();
+      UsageAndIsolation();
       FundingQuota();
       IPWeight();
       FuturesKlinePagePlanning();
@@ -80,6 +81,32 @@ internal static class Program
       names.Contains(MarketTrendMetrics.BuyerFlowPriceDivergenceVolumeShare) &&
       names.Contains(MarketTrendMetrics.SellerFlowPriceDivergenceVolumeShare), "Wrong retained metric scope.");
     Passed("94-metric catalogue: 71 global-capable and 23 asset-only");
+  }
+
+  private static readonly Uri Large = new Uri(BinanceFuturesFundingClient.HistoryUrl(null,
+    Now.AddHours(-1), Now, 1000));
+
+  private static void UsageAndIsolation()
+  {
+    using var usage = new BinanceRaidUsage();
+    usage.Dispatch(Large, 0);
+    usage.Dispatch(Large, 1);
+    usage.Dispatch(Klines, 0);
+    using var response = new HttpResponseMessage((HttpStatusCode)429);
+    response.Headers.TryAddWithoutValidation("X-MBX-USED-WEIGHT-1M", "1701");
+    usage.Response(Large, response);
+    using var other = new BinanceRaidUsage();
+    string log = usage.Summary();
+    Check(other.Summary() == "" && log.Contains("attempts=3, retries=1, estimatedWeight=5") &&
+      log.Contains("peakIP1m=1701") && log.Contains("429=1") &&
+      log.Contains("fundingRate[large]=2") && !log.Contains("BTCUSDT"), "Usage is incorrect or leaks query data.");
+    Passed("Per-raid dispatch accounting, retries, peak IP weight and privacy");
+
+    // Control group: isolated trackers cannot protect the combined IP.
+    var isolated = new[] { new BinanceRateLimitTracker(), new BinanceRateLimitTracker() };
+    int admitted = Enumerable.Range(0, 81).Count(i => isolated[i % 2].ReserveOrDelay(Large, Now) == TimeSpan.Zero);
+    Check(admitted == 81, "Isolated tracker control did not reproduce the shared-IP gap.");
+    Passed("Control reproduces 81 large pages across two isolated trackers");
   }
 
   private static void FundingQuota()

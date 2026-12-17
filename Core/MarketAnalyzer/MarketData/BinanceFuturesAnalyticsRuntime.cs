@@ -271,6 +271,7 @@ namespace Core.MarketAnalyzer.MarketData
       int refreshed = statusSnapshot.Count(status => status != null && status.Succeeded && !status.Skipped);
       int failed = statusSnapshot.Count(status => status == null || !status.Succeeded);
       int receivedCandles = statusSnapshot.Where(status => status != null).Sum(status => status.ReceivedCandleCount);
+      BinanceRaidUsage.Current?.Missing(failed);
       int fullHistoryRequests = statusSnapshot.Count(status => status != null &&
         status.FullHistoryRequest);
       int historicalRequests = statusSnapshot.Count(status => status != null && status.HistoricalBackfillRequestedCandleCount > 0);

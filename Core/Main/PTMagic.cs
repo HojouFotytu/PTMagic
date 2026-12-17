@@ -912,6 +912,7 @@ namespace Core.Main
           return;
         }
 
+        using var usage = new BinanceRaidUsage();
         try
         {
           try
@@ -1259,6 +1260,10 @@ namespace Core.Main
           }
           finally
           {
+            string requests = usage.Summary();
+            if (requests.Length > 0)
+              this.Log.DoLogInfo("BINANCE USAGE - instance=" + PTMagicConfiguration.GeneralSettings.Application.InstanceName +
+                ", raid=" + _raidId + ", " + requests);
             this.RecordDecisionHistory();
             // Cleanup to free memory in between intervals
             this.Cleanup();

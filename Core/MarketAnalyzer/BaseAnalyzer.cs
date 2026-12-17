@@ -161,8 +161,10 @@ namespace Core.MarketAnalyzer
         {
           using HttpRequestMessage request = CreateRequest(url, headers);
           BinanceRateLimiter.WaitIfNeeded(request.RequestUri, log);
+          BinanceRaidUsage.Current?.Dispatch(request.RequestUri, attempt);
           using HttpResponseMessage response = HttpClient.Send(request, HttpCompletionOption.ResponseHeadersRead);
           BinanceRateLimiter.ObserveResponse(request.RequestUri, response);
+          BinanceRaidUsage.Current?.Response(request.RequestUri, response);
           using Stream responseStream = response.Content.ReadAsStream();
           using StreamReader reader = new StreamReader(responseStream);
 
@@ -233,8 +235,10 @@ namespace Core.MarketAnalyzer
         {
           using HttpRequestMessage request = CreateRequest(url, headers);
           await BinanceRateLimiter.WaitIfNeededAsync(request.RequestUri, log, cancellationToken).ConfigureAwait(false);
+          BinanceRaidUsage.Current?.Dispatch(request.RequestUri, attempt);
           using HttpResponseMessage response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
           BinanceRateLimiter.ObserveResponse(request.RequestUri, response);
+          BinanceRaidUsage.Current?.Response(request.RequestUri, response);
           string responseString = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
           if (response.IsSuccessStatusCode)

@@ -122,12 +122,16 @@ namespace Core.MarketAnalyzer
       return until > now ? until - now : TimeSpan.Zero;
     }
 
-    private static bool IsFuturesFunding(Uri uri) =>
+    internal static bool IsFuturesFunding(Uri uri) =>
       uri.Host.Equals("fapi.binance.com", StringComparison.OrdinalIgnoreCase) &&
       (uri.AbsolutePath.Equals("/fapi/v1/fundingRate", StringComparison.OrdinalIgnoreCase) ||
        uri.AbsolutePath.Equals("/fapi/v1/fundingInfo", StringComparison.OrdinalIgnoreCase));
 
-    private static int EstimatedWeight(Uri uri)
+    internal static bool IsLargeFunding(Uri uri) =>
+      IsFuturesFunding(uri) && uri.AbsolutePath.EndsWith("/fundingRate", StringComparison.OrdinalIgnoreCase)
+      && QueryInt(uri, "limit", 100) > 200;
+
+    internal static int EstimatedWeight(Uri uri)
     {
       if (IsFuturesFunding(uri)) return 0;
       if (uri.Host.Equals("fapi.binance.com", StringComparison.OrdinalIgnoreCase))
@@ -160,7 +164,7 @@ namespace Core.MarketAnalyzer
       return fallback;
     }
 
-    private static bool TryGetUsedWeight(HttpResponseMessage response, out int usedWeight)
+    internal static bool TryGetUsedWeight(HttpResponseMessage response, out int usedWeight)
     {
       usedWeight = 0;
       return response.Headers.TryGetValues("X-MBX-USED-WEIGHT-1M", out var values) &&
@@ -184,7 +188,7 @@ namespace Core.MarketAnalyzer
         TimeSpan.Zero).AddMinutes(1).AddSeconds(1);
     }
 
-    private static bool TryGetLimit(Uri requestUri, out int requestWeightLimit)
+    internal static bool TryGetLimit(Uri requestUri, out int requestWeightLimit)
     {
       requestWeightLimit = 0;
       if (requestUri == null) return false;
@@ -212,7 +216,9 @@ namespace Core.MarketAnalyzer
         if (delay <= TimeSpan.Zero) return;
         log.DoLogWarn("Binance rate limiter pausing requests to " + requestUri.Host +
           " for " + delay.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds.");
-        Thread.Sleep(delay);
+        long started = Environment.TickCount64;
+        try { Thread.Sleep(delay); }
+        finally { BinanceRaidUsage.Current?.Waited(Environment.TickCount64 - started); }
       }
     }
 
@@ -225,7 +231,9 @@ namespace Core.MarketAnalyzer
         if (delay <= TimeSpan.Zero) return;
         log.DoLogWarn("Binance rate limiter pausing requests to " + requestUri.Host +
           " for " + delay.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds.");
-        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+        long started = Environment.TickCount64;
+        try { await Task.Delay(delay, cancellationToken).ConfigureAwait(false); }
+        finally { BinanceRaidUsage.Current?.Waited(Environment.TickCount64 - started); }
       }
     }
 

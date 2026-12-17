@@ -1,5 +1,7 @@
 # PTMagic 2.10 development handoff
 
+[Current stage, test results and next step](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/main/handoffs/2026-12-17-ptm210-development.md)
+
 **17 December 2026 · KST**  
 **Scope** — PTMagic Core, Analyzer, Monitor and regression tests. This is a proposed work order. Leave trading strategies, presets, deployment scripts and running bots unchanged.
 
