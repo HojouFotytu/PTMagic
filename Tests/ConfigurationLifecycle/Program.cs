@@ -21,6 +21,31 @@ internal static class Program
   {
     try
     {
+      Check("Candle clock aligns matching Futures schedules only", () =>
+      {
+        Require(CandleRaidSchedule.Aligned("BinanceFutures", 5, 5) &&
+          CandleRaidSchedule.Aligned("binancefutures", 3, 3) &&
+          !CandleRaidSchedule.Aligned("BinanceFutures", 2, 5) &&
+          !CandleRaidSchedule.Aligned("BinanceFutures", 5, 3) &&
+          !CandleRaidSchedule.Aligned("Binance", 5, 5));
+        var offset = CandleRaidSchedule.Offset("one", "/a");
+        Require(offset >= TimeSpan.FromSeconds(2) && offset < TimeSpan.FromSeconds(15) &&
+          offset == CandleRaidSchedule.Offset("one", "/a") && offset != CandleRaidSchedule.Offset("two", "/b"));
+      });
+      Check("UTC timer restart, delayed callback and source switch skip missed slots without drift", () =>
+      {
+        var start = new DateTimeOffset(2026, 12, 17, 23, 59, 59, TimeSpan.FromHours(9));
+        var offset = TimeSpan.FromSeconds(4);
+        var boundary = start.AddSeconds(1).ToUniversalTime();
+        var first = CandleRaidSchedule.Next(start, 5, offset);
+        Require(first == boundary + offset && first.Offset == TimeSpan.Zero);
+        Require(CandleRaidSchedule.Next(first.AddSeconds(13), 5, offset) == first.AddMinutes(5));
+        Require(CandleRaidSchedule.Next(first.AddMinutes(11), 5, offset) == first.AddMinutes(15));
+        Require(CandleRaidSchedule.Next(first, 3, offset) == first.AddMinutes(3));
+        Require(CandleRaidSchedule.AlreadyObserved(boundary, first, 5) &&
+          !CandleRaidSchedule.AlreadyObserved(boundary.AddMilliseconds(-1), first, 5) &&
+          !CandleRaidSchedule.AlreadyObserved(null, first, 5));
+      });
       Check("AnalyzerState writes use a persistent file lock rather than a named OS mutex", () =>
       {
         using var fixture = new Fixture();

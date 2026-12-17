@@ -881,11 +881,73 @@ namespace Core.Main
       return result;
     }
 
+    private readonly object _scheduleLock = new object();
+
+    private void ConfigureRaidTimer()
+    {
+      var analyzer = PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer;
+      var app = PTMagicConfiguration.GeneralSettings.Application;
+      int minutes = analyzer.IntervalMinutes;
+      bool aligned = CandleRaidSchedule.Aligned(app.Exchange, minutes, analyzer.CandleIntervalMinutes);
+      TimeSpan offset = aligned ? CandleRaidSchedule.Offset(app.InstanceName, Directory.GetCurrentDirectory()) : TimeSpan.Zero;
+      lock (_scheduleLock)
+      {
+        var timer = new System.Timers.Timer(TimeSpan.FromMinutes(minutes).TotalMilliseconds)
+          { AutoReset = !aligned };
+        if (aligned)
+        {
+          var now = DateTimeOffset.UtcNow;
+          DateTimeOffset due = CandleRaidSchedule.Next(now, minutes, offset);
+          timer.Interval = (due - now).TotalMilliseconds;
+          timer.Elapsed += (sender, args) =>
+          {
+            lock (_scheduleLock)
+            {
+              if (!ReferenceEquals(timer, this.Timer)) return;
+              var fired = DateTimeOffset.UtcNow;
+              // Timers may wake early. A delayed tick skips missed closes.
+              bool ready = fired >= due;
+              if (ready || due - fired > TimeSpan.FromMinutes(minutes) + offset)
+                due = CandleRaidSchedule.Next(fired, minutes, offset);
+              timer.Interval = Math.Max(1, Math.Ceiling((due - fired).TotalMilliseconds));
+              timer.Start();
+              if (!ready || _raidSemaphore.CurrentCount == 0) return;
+              if (_normalDecisionCommittedThisRaid && !EnforceSettingsReapply &&
+                CandleRaidSchedule.AlreadyObserved(BinanceFuturesAnalyticsRuntime.CurrentRaidAsOfUtc, fired, minutes))
+                return;
+            }
+            PTMagicIntervalTimer_Elapsed(sender, args);
+          };
+          Log.DoLogInfo("Analyzer aligned to " + minutes + "m UTC closes, offset " +
+            offset.TotalMilliseconds + "ms, next scheduled start " + due.ToString("O") + ".");
+        }
+        else timer.Elapsed += PTMagicIntervalTimer_Elapsed;
+        this.Timer?.Dispose();
+        this.Timer = timer;
+        timer.Start();
+      }
+    }
+
+    private void LogCandleTiming(DateTimeOffset? observed, DateTimeOffset decision, DateTimeOffset completed)
+    {
+      var app = PTMagicConfiguration.GeneralSettings.Application;
+      if (!observed.HasValue || observed.Value.UtcDateTime < this.LastRuntime ||
+          !String.Equals(app.Exchange, "BinanceFutures", StringComparison.OrdinalIgnoreCase)) return;
+      int minutes = PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes;
+      var boundary = CandleRaidSchedule.Boundary(observed.Value, minutes);
+      bool confirmed = _raidDelivery.Succeeded && _raidDelivery.Attempted && !_raidDelivery.Simulated;
+      string status = confirmed ? "acknowledged" : !_raidDelivery.Succeeded ? "unconfirmed" :
+        _raidDelivery.Simulated ? "preview" : "unchanged";
+      long Since(DateTimeOffset time) => (long)(time - boundary).TotalMilliseconds;
+      Log.DoLogInfo("CANDLE TIMING - instance=" + app.InstanceName + ", raid=" + _raidId +
+        ", boundary=" + boundary.ToString("O") + ", startMs=" + Since(new DateTimeOffset(this.LastRuntime)) +
+        ", observationMs=" + Since(observed.Value) + ", decisionMs=" + Since(decision) +
+        ", delivery=" + status + (confirmed ? ", acknowledgementMs=" + Since(completed) : ""));
+    }
+
     public void StartPTMagicIntervalTimer()
     {
-      this.Timer = new System.Timers.Timer(this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.IntervalMinutes * 60 * 1000);
-      this.Timer.Enabled = true;
-      this.Timer.Elapsed += new System.Timers.ElapsedEventHandler(this.PTMagicIntervalTimer_Elapsed);
+      ConfigureRaidTimer();
       _freshnessWatchdog?.Dispose();
       _lastFreshAnalysisUtc = DateTimeOffset.UtcNow;
       _freshnessWatchdog = new System.Threading.Timer(_ => WatchdogTick(), null,
@@ -1326,6 +1388,7 @@ namespace Core.Main
               " is invalid; select 3 or 5. Retaining the previous configuration and candle resolution.");
             return false;
           }
+          var prior = PTMagicConfiguration;
           PTMagicConfiguration = candidate;
 
           GlobalSetting defaultSetting = this.PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Find(s => s.SettingName.Equals("default", StringComparison.InvariantCultureIgnoreCase));
@@ -1354,14 +1417,13 @@ namespace Core.Main
           this.LastSettingFileCheck = DateTime.UtcNow;
           result = true;
 
-          if (this.Timer.Interval != this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.IntervalMinutes * 60 * 1000)
-          {
-            Log.DoLogInfo("Setting for 'IntervalMinutes' changed in MarketAnalyzer, setting new timer...");
-            this.Timer.Stop();
-            this.Timer.Interval = this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.IntervalMinutes * 60 * 1000;
-            this.Timer.Start();
-            Log.DoLogInfo("New timer set to " + this.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.IntervalMinutes.ToString() + " minutes.");
-          }
+          var oldSchedule = prior.AnalyzerSettings.MarketAnalyzer;
+          var newSchedule = candidate.AnalyzerSettings.MarketAnalyzer;
+          if (oldSchedule.IntervalMinutes != newSchedule.IntervalMinutes ||
+              oldSchedule.CandleIntervalMinutes != newSchedule.CandleIntervalMinutes ||
+              prior.GeneralSettings.Application.Exchange != candidate.GeneralSettings.Application.Exchange ||
+              prior.GeneralSettings.Application.InstanceName != candidate.GeneralSettings.Application.InstanceName)
+            ConfigureRaidTimer();
 
           SettingsFiles.CheckPresets(this.PTMagicConfiguration, this.Log, true);
         }
@@ -3017,9 +3079,11 @@ namespace Core.Main
 
       // Compare the full desired payload against the last acknowledgement. This
       // covers removal of the last SMS and retries even when selection is unchanged.
+      var decisionUtc = DateTimeOffset.UtcNow;
       _raidDelivery = _configurationDelivery.Deliver(desired, SendConfiguration,
         this.PTMagicConfiguration.GeneralSettings.Application.TestMode,
         this.EnforceSettingsReapply || _firstSuccessfulRaidPending);
+      LogCandleTiming(BinanceFuturesAnalyticsRuntime.CurrentRaidAsOfUtc, decisionUtc, DateTimeOffset.UtcNow);
       if (_raidDelivery.Succeeded)
       {
         _normalDecisionCommittedThisRaid = true;

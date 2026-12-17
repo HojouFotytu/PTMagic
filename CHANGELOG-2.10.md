@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Raid timing.** Matching 3m or 5m Binance Futures schedules start after UTC candle closes with a stable 2–15 second offset per instance to spread demand. Startup and preset changes still run immediately. Other intervals retain their existing schedule. `CANDLE TIMING` reports milliseconds from the observed boundary and separates previews, unchanged decisions and actual acknowledgements.
+
 - **Shared IP.** PTMagic processes using the same local quota directory share reservations and cooldowns across restarts. Existing exchange metadata can lower the minute limit. An unreadable store prevents dispatch. See [deployment scope](_Development/ARCHITECTURE.md).
 
 - **Funding requests.** History pages above 200 rows use five units of a conservative shared budget. With the existing 80% margin, 80 large or 400 small requests fit in five minutes. Both scheduler and transport account for the actual page size.
