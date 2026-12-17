@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Linq.Dynamic.Core;
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 
 namespace Core.MarketAnalyzer.MarketData
 {
@@ -94,6 +96,78 @@ namespace Core.MarketAnalyzer.MarketData
         throw new ArgumentException("Tagged trigger results are required for custom Boolean expressions.", nameof(taggedResults));
       }
 
+      Match vote = VoteCall.Match(connection);
+      if (!vote.Success) return EvaluateBoolean(connection, taggedResults);
+
+      // Resolve the rightmost call first, so its inputs contain only Boolean
+      // expressions. Generated names cannot shadow tags or repair unknown tags.
+      if (connection.Contains('"') || connection.Contains('\''))
+        throw new ArgumentException("Voting expressions cannot contain quoted literals.");
+      var values = new Dictionary<string, TriggerTruthValue>(taggedResults, StringComparer.OrdinalIgnoreCase);
+      string prefix = "__ptmVote";
+      while (connection.Contains(prefix, StringComparison.OrdinalIgnoreCase) ||
+             values.Keys.Any(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+        prefix += "_";
+
+      int sequence = 0;
+      while (vote.Success)
+      {
+        int start = vote.Index + vote.Length;
+        List<string> args = ReadArguments(connection, start, out int end);
+        if (args.Count < 2 || !int.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out int count)
+            || count >= args.Count || args.Any(String.IsNullOrWhiteSpace))
+          throw new ArgumentException(vote.Groups[1].Value + " requires a whole count from zero to the number of inputs and at least one input.");
+
+        int minimum = 0, maximum = 0;
+        foreach (string arg in args.Skip(1))
+        {
+          // Even a decisive vote must validate the remaining input expressions.
+          if (!values.TryGetValue(arg, out TriggerTruthValue value))
+            value = EvaluateBoolean(arg, values);
+          if (value == TriggerTruthValue.True) minimum++;
+          if (value != TriggerTruthValue.False) maximum++;
+        }
+
+        string op = vote.Groups[1].Value.ToUpperInvariant();
+        int lower = op == "ATMOST" ? 0 : count;
+        int upper = op == "ATLEAST" ? args.Count - 1 : count;
+        TriggerTruthValue result = minimum >= lower && maximum <= upper ? TriggerTruthValue.True
+          : maximum < lower || minimum > upper ? TriggerTruthValue.False : TriggerTruthValue.Unavailable;
+        if (vote.Index == 0 && end == connection.Length - 1) return result;
+
+        string name = prefix + (++sequence).ToString(CultureInfo.InvariantCulture);
+        values.Add(name, result);
+        connection = connection[..vote.Index] + " " + name + " " + connection[(end + 1)..];
+        vote = VoteCall.Match(connection);
+      }
+      return EvaluateBoolean(connection, values);
+    }
+
+    private static readonly Regex VoteCall = new Regex(@"(?<![\w.])(AtLeast|AtMost|Exactly)\s*\(",
+      RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.RightToLeft);
+
+    private static List<string> ReadArguments(string expression, int start, out int end)
+    {
+      var args = new List<string>();
+      int depth = 0;
+      for (end = start; end < expression.Length; end++)
+      {
+        char token = expression[end];
+        if (depth == 0 && (token == ',' || token == ')'))
+        {
+          args.Add(expression[start..end].Trim());
+          if (token == ')') return args;
+          start = end + 1;
+        }
+        else if (token == '(') depth++;
+        else if (token == ')') depth--;
+      }
+      throw new ArgumentException("Missing closing parenthesis in vote.");
+    }
+
+    private static TriggerTruthValue EvaluateBoolean(string connection,
+      IReadOnlyDictionary<string, TriggerTruthValue> taggedResults)
+    {
       ParameterExpression[] parameters = taggedResults.Keys.Select(tag =>
       {
         if (String.IsNullOrWhiteSpace(tag))

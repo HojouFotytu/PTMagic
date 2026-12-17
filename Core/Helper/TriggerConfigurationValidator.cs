@@ -109,11 +109,8 @@ namespace Core.Helper
 
           // Null OffTriggers historically means no persistent off-condition.
           if (setting.OffTriggers == null || setting.OffTriggers.Count == 0) continue;
-          if (!IsSimpleConnection(setting.OffTriggerConnection))
-          {
-            errors.Add(context + " OffTriggerConnection must be AND or OR; custom off expressions are not supported.");
-          }
-
+          bool customOff = !IsSimpleConnection(setting.OffTriggerConnection);
+          int beforeOff = errors.Count;
           HashSet<string> offTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
           for (int index = 0; index < setting.OffTriggers.Count; index++)
           {
@@ -124,7 +121,7 @@ namespace Core.Helper
               errors.Add(source + " is null.");
               continue;
             }
-            CheckTag(trigger.Tag, source, false, offTags, errors);
+            CheckTag(trigger.Tag, source, customOff, offTags, errors);
             // Match the actual off-trigger precedence (time, volume, metric).
             bool hasVolume = trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume;
             if (trigger.HoursSinceTriggered <= 0 && !hasVolume)
@@ -132,6 +129,9 @@ namespace Core.Helper
               CheckReference(trigger.MarketTrendName, source, trends, errors);
             }
           }
+          if (errors.Count == beforeOff)
+            ValidateConnection(setting.OffTriggerConnection, context + " OffTriggerConnection",
+              setting.OffTriggers.Count, offTags, errors);
         }
       }
       return errors.AsReadOnly();
@@ -231,7 +231,6 @@ namespace Core.Helper
       if (triggers.Count == 0) return;
       bool custom = !IsSimpleConnection(connection);
       HashSet<string> tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-      Dictionary<string, TriggerTruthValue> values = new Dictionary<string, TriggerTruthValue>(StringComparer.OrdinalIgnoreCase);
       int errorCount = errors.Count;
       for (int index = 0; index < triggers.Count; index++)
       {
@@ -243,29 +242,32 @@ namespace Core.Helper
           continue;
         }
         CheckTag(trigger.Tag, source, custom, tags, errors);
-        if (!String.IsNullOrWhiteSpace(trigger.Tag)) values[trigger.Tag] = TriggerTruthValue.Unavailable;
         bool hasVolume = trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume;
         if (global || (!hasVolume && trigger.AgeDaysLowerThan <= 0))
           CheckReference(trigger.MarketTrendName, source, trends, errors);
       }
 
+      if (errors.Count == errorCount)
+        ValidateConnection(connection, context + " TriggerConnection", triggers.Count, tags, errors);
+    }
+
+    private static void ValidateConnection(string connection, string field, int count,
+      HashSet<string> tags, List<string> errors)
+    {
       if (String.IsNullOrWhiteSpace(connection))
       {
-        errors.Add(context + " TriggerConnection is missing.");
+        errors.Add(field + " is missing.");
+        return;
       }
-      else if (errors.Count == errorCount)
+      try
       {
-        try
-        {
-          // Use the production parser/evaluator, with unknown measurements.
-          // No synthetic true/false substitution can hide a malformed branch.
-          ThreeValuedTriggerLogic.Evaluate(connection,
-            Enumerable.Repeat(TriggerTruthValue.Unavailable, triggers.Count).ToArray(), values);
-        }
-        catch (Exception ex)
-        {
-          errors.Add(context + " TriggerConnection is invalid: " + ex.Message);
-        }
+        ThreeValuedTriggerLogic.Evaluate(connection,
+          Enumerable.Repeat(TriggerTruthValue.Unavailable, count).ToArray(),
+          tags.ToDictionary(tag => tag, _ => TriggerTruthValue.Unavailable, StringComparer.OrdinalIgnoreCase));
+      }
+      catch (Exception ex)
+      {
+        errors.Add(field + " is invalid: " + ex.Message);
       }
     }
 

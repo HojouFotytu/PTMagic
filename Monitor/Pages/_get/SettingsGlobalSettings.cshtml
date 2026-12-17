@@ -43,7 +43,7 @@
 
         @if (!Model.IsDefaultSetting) {
           <div class="form-group row">
-            <label class="col-md-4 col-form-label">Trigger Connection <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="AND / OR, or a Boolean expression using the trigger Tags (for example A &amp;&amp; !B)"></i></label>
+            <label class="col-md-4 col-form-label">Trigger Connection <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Use AND, OR or unique tags with Boolean expressions and nested votes such as AtLeast(2, A, B, C), AtMost or Exactly."></i></label>
             <input type="text" name="MarketAnalyzer_GlobalSetting_@(Model.SettingName)|TriggerConnection" class="form-control" value="@Model.GlobalSetting.TriggerConnection" />
           </div>
 

@@ -164,6 +164,20 @@ internal static class Program
         Require(saved.SingleMarketSettings[0].IndeterminateFallbackSetting == "Early");
         Require(saved.SingleMarketSettings[0].Triggers[0].MinChange == double.Epsilon);
       });
+      Check("nested votes retain activation and off-trigger tags through Monitor save and reload", () =>
+      {
+        var source = Baseline();
+        var form = Form(source);
+        Set(form, Global + "TriggerConnection", "AtLeast(1, A, B)");
+        Set(form, Single + "TriggerConnection", "Exactly(1, A && C, AtMost(1, V, D))");
+        Set(form, Single + "OffTriggerConnection", "AtLeast(2, ExitPrice, Clock, Volume, ExitCorrelation)");
+        var saved = AnalyzerSettingsForm.Apply(source, form);
+        var restored = AnalyzerSettingsForm.Apply(saved, Form(saved));
+        Require(restored.GlobalSettings[0].TriggerConnection == "AtLeast(1, A, B)");
+        Require(restored.SingleMarketSettings[0].TriggerConnection == "Exactly(1, A && C, AtMost(1, V, D))");
+        Require(restored.SingleMarketSettings[0].OffTriggerConnection == "AtLeast(2, ExitPrice, Clock, Volume, ExitCorrelation)");
+        Equal(source.SingleMarketSettings[0].OffTriggers, restored.SingleMarketSettings[0].OffTriggers);
+      });
       Check("same-trend global row edits only its own metric", () =>
       {
         var source = Baseline(); var form = Form(source);

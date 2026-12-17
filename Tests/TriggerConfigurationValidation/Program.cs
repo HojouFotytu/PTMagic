@@ -56,7 +56,31 @@ internal static class Program
         settings.GlobalSettings[0].Triggers.Add(new Trigger { MarketTrendName = "SharedTrend", Tag = "AA" });
         settings.GlobalSettings[0].TriggerConnection = "(A && !AA) || (A == AA)";
       });
-      Invalid("off-trigger expression keeps AND OR contract", settings => settings.SingleMarketSettings[0].OffTriggerConnection = "Exit || Clock", "OffTriggerConnection must be AND or OR");
+      Invalid("unknown off-trigger tag", settings => settings.SingleMarketSettings[0].OffTriggerConnection = "Exit || Clock", "OffTriggerConnection is invalid");
+      Valid("nested voting across global, SMS and timed off-triggers", settings =>
+      {
+        settings.GlobalSettings[0].TriggerConnection = "Exactly(1, A)";
+        var sms = settings.SingleMarketSettings[0];
+        sms.TriggerConnection = "AtMost(0, !Entry)";
+        sms.OffTriggers.Add(new OffTrigger { Tag = "Clock", HoursSinceTriggered = 2 });
+        sms.OffTriggerConnection = "AtLeast(1, Exit, Exactly(1, Clock))";
+      });
+      Invalid("off vote requires complete tag list", settings =>
+      {
+        var sms = settings.SingleMarketSettings[0];
+        sms.OffTriggerConnection = "AtLeast(1, Exit)";
+        sms.OffTriggers.Add(new OffTrigger { HoursSinceTriggered = 1 });
+      }, "nonempty Tag");
+      Invalid("duplicate off vote tag", settings =>
+      {
+        var sms = settings.SingleMarketSettings[0];
+        sms.OffTriggerConnection = "Exit";
+        sms.OffTriggers.Add(new OffTrigger { Tag = "exit", Min24hVolume = 1 });
+      }, "duplicates Tag");
+      foreach (string bad in new[] { "AtLeast(-1,A)", "AtMost(2,A)", "Exactly(0)", "Exactly(0,)",
+        "AtLeast(1.0,A)", "AtLeast(A,A)", "AtMost(1,A", "AtLeast(1,A,)", "AtLeast(1,A,Missing)",
+        "AtLeast(0,Unknown(A))", "AtMost(1,A) || __ptmVote1", "Exactly(1, AtMost(2, A))" })
+        Invalid("reject " + bad, settings => settings.GlobalSettings[0].TriggerConnection = bad, "TriggerConnection is invalid");
       Valid("age and volume activation triggers need no trend", settings =>
       {
         settings.SingleMarketSettings[0].Triggers = new List<Trigger>

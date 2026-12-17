@@ -364,7 +364,7 @@ internal static class Program
             Get<bool>(fixture.Bot, "_selectionIndeterminate"));
           fixture.Configuration.AnalyzerSettings.GlobalSettings.Add(new GlobalSetting
           {
-            SettingName = "Definite", TriggerConnection = "AND",
+            SettingName = "Definite", TriggerConnection = "AtLeast(1, A)",
             Triggers = new List<Trigger> { new Trigger { Tag = "A", MarketTrendName = "H1",
               Metric = "Breadth", MarketTrendRelation = Constants.MarketTrendRelationAbsolute,
               MinChange = 50, MaxChange = 60 } }
@@ -1562,6 +1562,33 @@ internal static class Program
         using var fixture = OffFixture("OR"); Call(fixture.Bot, "ApplySingleMarketSettings");
         Require(fixture.Bot.SingleMarketSettingSummaries.Count == 0 && fixture.Bot.TriggeredSingleMarketSettings.Count == 0 && !Get<bool>(fixture.Bot, "_selectionIndeterminate"));
       });
+      Check("unresolved exact vote keeps active SMS with missing metric", () =>
+      {
+        using var fixture = OffFixture("Exactly(1, Missing, Clock)");
+        Call(fixture.Bot, "ApplySingleMarketSettings");
+        Require(fixture.Bot.SingleMarketSettingSummaries.Count == 1 &&
+          fixture.Bot.TriggeredSingleMarketSettings.ContainsKey("BTCUSDT"));
+      });
+      Check("time and volume can resolve an off vote despite a missing metric", () =>
+      {
+        using var fixture = OffFixture("AtLeast(2, Missing, Clock, Exactly(1, Liquid))");
+        fixture.Sms.OffTriggers.Add(new OffTrigger { Tag = "Liquid", Min24hVolume = 0.5 });
+        Call(fixture.Bot, "ApplySingleMarketSettings");
+        Require(fixture.Bot.SingleMarketSettingSummaries.Count == 0 && fixture.Bot.TriggeredSingleMarketSettings.Count == 0);
+      });
+      Check("SMS activation requires a conclusive vote", () =>
+      {
+        foreach (int threshold in new[] { 1, 2 })
+        {
+          using var fixture = new Fixture();
+          fixture.Bot.MarketList = new List<string> { "BTCUSDT" };
+          fixture.RecentVolume(100);
+          fixture.Sms.Triggers.Add(new Trigger { Tag = "Missing", MarketTrendName = "DeletedTrend" });
+          fixture.Sms.TriggerConnection = $"AtLeast({threshold}, Volume, Missing)";
+          Call(fixture.Bot, "ApplySingleMarketSettings");
+          Require(fixture.Bot.TriggeredSingleMarketSettings.ContainsKey("BTCUSDT") == (threshold == 1));
+        }
+      });
       Check("negated missing global reference cannot activate candidate", () =>
       {
         using var fixture = new Fixture(); var risk = fixture.Configuration.AnalyzerSettings.GlobalSettings.Single(setting => setting.SettingName == "Risk");
@@ -1579,7 +1606,7 @@ internal static class Program
   {
     var fixture = new Fixture(); fixture.Bot.MarketList = new List<string> { "BTCUSDT" }; fixture.RecentVolume(1);
     fixture.Sms.OffTriggerConnection = connection;
-    fixture.Sms.OffTriggers = new List<OffTrigger> { new OffTrigger { MarketTrendName = "DeletedTrend" }, new OffTrigger { HoursSinceTriggered = 1 } };
+    fixture.Sms.OffTriggers = new List<OffTrigger> { new OffTrigger { Tag = "Missing", MarketTrendName = "DeletedTrend" }, new OffTrigger { Tag = "Clock", HoursSinceTriggered = 1 } };
     fixture.Bot.SingleMarketSettingSummaries.Add(fixture.SmsSummary("BTCUSDT")); return fixture;
   }
 

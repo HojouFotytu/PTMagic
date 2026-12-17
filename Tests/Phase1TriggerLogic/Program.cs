@@ -52,6 +52,16 @@ internal static class Program
       Check("legacy false-only custom path", F, "(A && B) || C",
         new Dictionary<string, TriggerTruthValue> { ["A"] = T, ["B"] = F, ["C"] = F });
 
+      VoteMatrix();
+      var nested = new Dictionary<string, TriggerTruthValue>
+        { ["A"] = T, ["AA"] = U, ["C"] = F, ["D"] = U, ["__ptmVote1"] = F };
+      Check("nested vote and overlapping identifiers", T,
+        "AtLeast(2, A, AA, AtMost(1, C, D)) && !__ptmVote1", nested);
+      Check("negation preserves unresolved vote", U, "!exactly (1, A, AA)", nested);
+      Check("siblings and grouped Boolean arguments", T,
+        "AtLeast(1, (A && !C), AA) && Exactly(1, AtMost(0, C), !A)", nested);
+      Check("zero threshold cannot be invalidated by missing data", T, "AtLeast(0, AA)", nested);
+
       Console.WriteLine("Phase 1 tri-state trigger tests passed: " + _passed + ".");
       return 0;
     }
@@ -60,6 +70,57 @@ internal static class Program
       Console.Error.WriteLine("Phase 1 tri-state trigger tests FAILED: " + ex);
       return 1;
     }
+  }
+
+  // Independent oracle: fill in every unknown, then compare all outcomes.
+  private static void VoteMatrix()
+  {
+    int cases = 0, equivalent = 0;
+    for (int n = 1; n <= 5; n++)
+    {
+      for (int combination = 0; combination < Math.Pow(3, n); combination++)
+      {
+        var tags = new Dictionary<string, TriggerTruthValue>();
+        int digits = combination, missing = 0;
+        for (int i = 0; i < n; i++, digits /= 3)
+        {
+          var value = new[] { F, T, U }[digits % 3];
+          if (value == U) missing++;
+          tags.Add(((char)('A' + i)).ToString(), value);
+        }
+        var inputs = new List<TriggerTruthValue>(tags.Values);
+        TriggerTruthValue Evaluate(string expression) => ThreeValuedTriggerLogic.Evaluate(expression, inputs, tags);
+        for (int k = 0; k <= n; k++)
+        {
+          foreach (string op in new[] { "AtLeast", "AtMost", "Exactly" })
+          {
+            bool pass = false, fail = false;
+            for (int mask = 0; mask < (1 << missing); mask++)
+            {
+              int bit = 0, yes = 0;
+              foreach (var input in inputs)
+                if (input == T || (input == U && (mask & (1 << bit++)) != 0)) yes++;
+              bool outcome = op == "AtLeast" ? yes >= k : op == "AtMost" ? yes <= k : yes == k;
+              pass |= outcome;
+              fail |= !outcome;
+            }
+            string expression = $"{op}({k}, {string.Join(", ", tags.Keys)})";
+            if (Evaluate(expression) != (pass && fail ? U : pass ? T : F))
+              throw new InvalidOperationException(expression + " with " + string.Join(", ", inputs));
+            cases++;
+          }
+        }
+        if (n == 3)
+        {
+          if (Evaluate("AtLeast(2, A, B, C)") != Evaluate("(A && B) || (A && C) || (B && C)"))
+            throw new InvalidOperationException("Two-of-three mismatch");
+          equivalent++;
+        }
+      }
+    }
+    if (cases != 6012 || equivalent != 27) throw new InvalidOperationException("Incomplete vote matrix");
+    Console.WriteLine($"Verified {cases} votes and {equivalent} two-of-three equivalences.");
+    _passed++;
   }
 
   private static void Check(string name, TriggerTruthValue expected, string connection, params TriggerTruthValue[] values)

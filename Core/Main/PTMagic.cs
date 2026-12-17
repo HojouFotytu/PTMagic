@@ -2228,23 +2228,18 @@ namespace Core.Main
                     }
                   }
 
-                  // A conclusive true OffTrigger expression may deactivate SMS.
-                  // Unknown cannot deactivate; true OR unknown is still true.
-                  // OffTriggerConnection has historically supported only
-                  // AND/OR. Preserve that contract: unsupported values cannot
-                  // deactivate an active SMS.
-                  bool hasSupportedOffConnection =
-                    String.Equals(marketSetting.OffTriggerConnection?.Trim(), "AND", StringComparison.OrdinalIgnoreCase) ||
-                    String.Equals(marketSetting.OffTriggerConnection?.Trim(), "OR", StringComparison.OrdinalIgnoreCase);
-                  TriggerTruthValue offResult = hasSupportedOffConnection
-                    ? Core.MarketAnalyzer.MarketData.ThreeValuedTriggerLogic.Evaluate(
-                      marketSetting.OffTriggerConnection,
-                      offTriggerResults.Select(value => !value.HasValue
-                        ? Core.MarketAnalyzer.MarketData.TriggerTruthValue.Unavailable
-                        : value.Value
-                          ? Core.MarketAnalyzer.MarketData.TriggerTruthValue.True
-                          : Core.MarketAnalyzer.MarketData.TriggerTruthValue.False).ToList())
-                    : TriggerTruthValue.Unavailable;
+                  // Preserve the result slot even for an unavailable observation.
+                  var orderedOff = offTriggerResults.Select(value => !value.HasValue
+                    ? TriggerTruthValue.Unavailable
+                    : value.Value ? TriggerTruthValue.True : TriggerTruthValue.False).ToArray();
+                  var taggedOff = new Dictionary<string, TriggerTruthValue>(StringComparer.OrdinalIgnoreCase);
+                  for (int index = 0; index < orderedOff.Length; index++)
+                  {
+                    string tag = marketSetting.OffTriggers[index].Tag;
+                    if (!String.IsNullOrWhiteSpace(tag)) taggedOff.Add(tag, orderedOff[index]);
+                  }
+                  TriggerTruthValue offResult = ThreeValuedTriggerLogic.Evaluate(
+                    marketSetting.OffTriggerConnection, orderedOff, taggedOff);
                   bool settingOffTriggered = offResult == TriggerTruthValue.True;
                   if (offResult == TriggerTruthValue.Unavailable)
                     TrackUnavailableSms(marketPair, marketSetting, "OffTrigger");

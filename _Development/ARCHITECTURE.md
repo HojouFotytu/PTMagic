@@ -9,6 +9,12 @@
 3. **Select.** Core evaluates ordinary Globals in configuration order and takes the first confirmed match. Single Market Settings (SMS) apply per-symbol overrides. [Trigger logic](../Core/MarketAnalyzer/MarketData/ThreeValuedTriggerLogic.cs) preserves unavailable inputs. An unavailable OffTrigger result leaves an active SMS in place.
 4. **Deliver.** Core compiles PAIRS, DCA and INDICATORS. The [delivery coordinator](../Core/ProfitTrailer/ConfigurationDelivery.cs) tracks the selected configuration separately from the last one ProfitTrailer acknowledged. Partial failure leaves delivery pending so Core can retry. TestMode keeps a separate preview.
 
+## Trigger voting
+
+Globals and SMS use `TriggerConnection`. Persistent SMS use `OffTriggerConnection` with their own time, volume and metric tags. Keep `AND` or `OR` for untagged lists. For expressions, give every input a unique tag within its list. For example, `AtLeast(2, A, B, AtMost(1, C, D, E)) && !F` counts the nested vote as one input.
+
+Use `AtLeast`, `AtMost` or `Exactly` with an integer from zero through the number of inputs. Each argument counts once, including repeated tags. The vote must hold for every possible count from confirmed true through confirmed true plus unavailable. If only some counts qualify, the result is unavailable. Two true and one missing pass a two-of-three vote but leave an exactly-two vote unresolved. Only a confirmed true activates a rule or removes an active SMS via its OffTriggers.
+
 ## Failure cases to preserve
 
 - **Shared IP.** The [Binance limiter](../Core/MarketAnalyzer/BinanceRateLimiter.cs) shares requests and cooldowns by Binance host under the OS user's local application data in `PTMagic/BinanceLimits`. For different users on one machine, set `PTMAGIC_BINANCE_STATE_DIR` to the same writable absolute local directory. Do not delete active state. Separate machines and non-PTM clients do not participate. Monitor combined IP use during startup and gap repair.
