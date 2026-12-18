@@ -32,12 +32,16 @@ namespace Core.MarketAnalyzer.MarketData
   {
     // Bootstrap is optional and separate from the retention needed to keep a
     // live metric valid. Include the forming slot and the worst UTC alignment.
-    public static int ReplaySlots(MarketTrend trend, TimeSpan interval, IEnumerable<string> metrics)
+    public static int ReplaySlots(MarketTrend trend, TimeSpan interval, IEnumerable<string> metrics,
+      bool includeEventSearch = false)
     {
       if (trend.MaxMarkets > 0 || !MarketTrendTimeframe.IsSupportedSource((int)interval.TotalMinutes) ||
           MarketTrendTimeframe.Incompatibility(trend, interval) != null) return 0;
       long bars = trend.TrendMinutes / (int)interval.TotalMinutes;
       long prior = trend.BreadthExtremeLookbackMinutes / (int)interval.TotalMinutes;
+      // A first window classifies just one close. Allow one more lookback
+      // for earlier events if the normal candle store is shorter than that.
+      if (includeEventSearch) prior *= 2;
       long slots = 0;
       foreach (var metric in metrics)
       {

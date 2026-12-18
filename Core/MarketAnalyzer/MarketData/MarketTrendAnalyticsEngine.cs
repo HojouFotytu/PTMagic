@@ -152,7 +152,10 @@ namespace Core.MarketAnalyzer.MarketData
       }
       var replay = breadthHistory != null && marketTrend.MaxMarkets <= 0 &&
         enabledMetrics.Any(BreadthExtremeHistory.Recorded)
-        ? new ClosedMetricReplay(marketTrend, globalUniverse, quote, interval, calculatedAtUtc, store) : null;
+        ? new ClosedMetricReplay(marketTrend, globalUniverse, quote, interval, calculatedAtUtc, store,
+            onboardDate ?? (String.Equals(exchangeName, "BinanceFutures", StringComparison.OrdinalIgnoreCase)
+              ? (Func<string, DateTimeOffset?>)Core.MarketAnalyzer.BinanceFuturesMarketUniverse.GetOnboardDateUtc : null))
+        : null;
       if (needsBreadth)
       {
         var breadth = MarketMetricCoverage.Apply(

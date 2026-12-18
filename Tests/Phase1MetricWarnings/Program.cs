@@ -14,6 +14,7 @@ internal static class Program
       TestNoWarnings();
       TestDeduplicationAndReset();
       TestGlobalCoverage();
+      TestFullCoverageEvents();
       TestGroupedAssetWarnings();
       TestUnknownMetric();
       TestGlobalSettingDecision();
@@ -86,6 +87,30 @@ internal static class Program
     IReadOnlyList<string> lines = warnings.BuildLines(Analyses(analysis));
     Expect(lines.Count >= 2 && lines[0] == "+ Metric warnings: 1"
       && lines[1].Contains("8 of 10"), "Snapshot invalidity should override generic trigger error.");
+    _passed++;
+  }
+
+  private static void TestFullCoverageEvents()
+  {
+    var warnings = new RaidMetricWarnings();
+    const string low = MarketTrendMetrics.BreadthLowAgeMinutes;
+    const string rally = MarketTrendMetrics.RallyLeaderOverlapExcess;
+    FeatureValueSnapshot Missing(string reason) => new FeatureValueSnapshot {
+      IsValid = false, SampleCount = 515, EligibleSampleCount = 515, InvalidReason = reason };
+    var trend = Trend("H1", new[] { low, rally }, new Dictionary<string, FeatureValueSnapshot> {
+      [low] = Missing("No strict breadth low in 288 complete comparisons."),
+      [rally] = Missing("No pullback leaders have emerged since the rally high.")
+    });
+    warnings.ReportUnavailable("H1", low, "No event", "GlobalSetting", "GL03");
+    warnings.ReportUnavailable("H1", low, "No event", "GlobalSetting", "GL04");
+    var lines = warnings.BuildLines(Analyses(trend));
+    Expect(lines.Count == 2 && lines[1].Contains("515/515") && lines[1].Contains("No strict breadth low") &&
+      lines[1].Contains("GL03") && lines[1].Contains("GL04") && !lines[1].Contains("only 515") &&
+      !lines[1].Contains("stale candles"), "Full coverage and missing events are different conditions.");
+    warnings.ReportUnavailable("H1", rally, "No response", "GlobalSetting", "GL05");
+    lines = warnings.BuildLines(Analyses(trend));
+    Expect(lines.Count == 3 && lines.Any(line => line.Contains("No pullback leaders")),
+      "An affected trigger must still warn when no response exists.");
     _passed++;
   }
 

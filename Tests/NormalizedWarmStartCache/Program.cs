@@ -32,6 +32,7 @@ internal static class Program
       await TestIncompleteMemoryBackfills();
       await TestRangeExpansionAndGapRepair(root);
       await TestMetricBackfill(root);
+      await TestFullWindowBackfill(root);
       TestCorruptionFailOpen(root);
       TestBoundedRestoration(root);
       TestFileSaveThrottle(root);
@@ -273,6 +274,40 @@ internal static class Program
       onboardDate: _ => Boundary.AddMinutes(-15));
     Assert(result[0].Succeeded && result[0].HistoricalBackfillRequestedCandleCount == 0,
       "No backfill before verified listing");
+    _passed++;
+  }
+
+  private static async Task TestFullWindowBackfill(string root)
+  {
+    var trend = new Core.Main.DataObjects.PTMagicData.MarketTrend { Name = "Earlier", TrendMinutes = 5,
+      Metrics = "BreadthHighAgeMinutes", BreadthExtremeLookbackMinutes = 10 };
+    const string symbol = "EARLYUSDT";
+    var service = new MarketDataService(new MarketDataStore(5));
+    int target = MarketTrendHistoryRequirements.ReplaySlots(trend, Interval, new[] { trend.Metrics },
+      includeEventSearch: true);
+    Assert(target == 7, "Allow one additional comparison period for earlier events");
+    service.Store.SetMaxCandlesPerSeries(5, target);
+    var rows = new double[] { 100, 99, 98, 101, 102, 103 }.Select((price, i) =>
+      Candle(symbol, Boundary.AddMinutes((i - 6) * 5), price)).ToArray();
+    service.Store.UpsertCandles(rows.Skip(2));
+    service.Store.UpsertCandle(Candle(symbol, Boundary, 100, closed: false));
+    FeatureValueSnapshot Read() => MarketTrendAnalyticsEngine.Calculate(trend, new[] { symbol }, Array.Empty<string>(),
+      service.Store, Interval, Boundary, breadthHistory: new BreadthExtremeHistory(Path.Combine(root, "earlier"))).MarketMetrics[trend.Metrics];
+    int attempts = 0;
+    Task<List<MarketCandle>> Load(string s, int count, LogHelper log, CancellationToken ct, DateTimeOffset anchor)
+    {
+      attempts++;
+      Assert(s == symbol && count == 2 && anchor == Boundary.AddMinutes(-20).AddMilliseconds(-1),
+        "Fetch only the two pre-baseline candles");
+      return Task.FromResult(rows.Take(2).ToList());
+    }
+    async Task Refresh() => await service.RefreshAtAsync(new[] { symbol }, Interval, 5, Load, Log,
+      refreshAsOfUtc: Boundary, supportsHistoricalAnchors: true);
+    Assert(!Read().IsValid, "First complete comparison is a tie");
+    await Refresh();
+    Assert(attempts == 1 && Read().Value == 10, "Earlier strict event recovered without waiting for a new candle");
+    await Refresh();
+    Assert(attempts == 1, "No repeat download for a missing low after the search window is exhausted");
     _passed++;
   }
 

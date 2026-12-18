@@ -21,10 +21,13 @@ namespace Core.MarketAnalyzer.MarketData
     private readonly string directory;
     private readonly string populationPolicy;
 
-    public BreadthExtremeHistory(string directory, string populationPolicy = "")
+    private readonly Action<string> report;
+
+    public BreadthExtremeHistory(string directory, string populationPolicy = "", Action<string> report = null)
     {
       this.directory = directory ?? throw new ArgumentNullException(nameof(directory));
       this.populationPolicy = populationPolicy;
+      this.report = report;
     }
 
     public static bool IsMetric(string metric) => metric is BreadthExtremeDirection
@@ -112,7 +115,7 @@ namespace Core.MarketAnalyzer.MarketData
             bool runKnown = false;
             while (at > (anchor?.Close ?? 0))
             {
-              double? level = index >= 0 && tail[index].Close == at ? tail[index--].Level : replay?.Read(at);
+              double? level = index >= 0 && tail[index].Close == at ? tail[index--].Level : replay?.Read(at, motion: true);
               if (!level.HasValue) break;
               if (missing.Count > 0)
               {
@@ -173,9 +176,10 @@ namespace Core.MarketAnalyzer.MarketData
 
     private readonly record struct Point(long Close, double Level);
     internal sealed record Event(long Close, bool Conflict, double? Level = null);
-    private sealed record Series(string Identity, List<Point> Points, Event High, Event Low, List<Point> Pending = null);
+    private sealed record Series(string Identity, List<Point> Points, Event High, Event Low, List<Point> Pending = null,
+      List<Point> OldestWindow = null);
 
-    internal sealed record Reading(Event High, Event Low, string Error)
+    internal sealed record Reading(Event High, Event Low, string Error, string Search = null)
     {
       public static Reading Unknown(string reason) => new Reading(null, null, reason);
 
@@ -199,8 +203,9 @@ namespace Core.MarketAnalyzer.MarketData
             value = latest == null ? 0 : latest == High ? 1 : -1;
           else if (selected == null)
           {
-            string kind = metric == BreadthHighAgeMinutes ? "high" : metric == BreadthLowAgeMinutes ? "low" : "extreme";
-            reason = "No strict " + (PeriodSource(metric) ?? "breadth") + " " + kind + " observed since the first complete comparison.";
+            string kind = metric.Contains("High", StringComparison.Ordinal) ? "high"
+              : metric.Contains("Low", StringComparison.Ordinal) ? "low" : "extreme";
+            reason = "No strict " + (PeriodSource(metric) ?? "breadth") + " " + kind + " " + Search;
           }
           else if (metric.Contains("DistanceFrom", StringComparison.Ordinal))
           {
@@ -263,7 +268,15 @@ namespace Core.MarketAnalyzer.MarketData
 
         void Advance(Point point)
         {
-          if (points.Count == required) points.RemoveAt(0);
+          if (points.Count == required)
+          {
+            // Preserve the earliest complete comparison until both event times are
+            // known. A later repair can then continue backwards without replaying
+            // or overwriting any of the original observations.
+            if (replay != null && series.OldestWindow == null && (series.High == null || series.Low == null))
+              series = series with { OldestWindow = points.ToList() };
+            points.RemoveAt(0);
+          }
           points.Add(point);
           if (points.Count != required) return;
           int direction = Classify(points, point.Level);
@@ -279,14 +292,15 @@ namespace Core.MarketAnalyzer.MarketData
             "Consecutive closed " + minutes + "m " + (source ?? "breadth") + " readings: " + count + "/" + required + ".");
         }
 
-        // Prepend available closes, including earlier comparisons that can establish
-        // an older event. Saved observations always win over a recomputation.
+        // Fill the first comparison. A complete baseline alone says nothing
+        // about earlier events, which are searched independently below.
         bool dirty = false;
         if (points.Count < required && replay != null)
         {
           var prefix = new Stack<Point>();
           long first = points.Count == 0 ? close : points[0].Close;
-          for (long at = first - step; replay.Read(at, source) is double level; at -= step)
+          int needed = required - Math.Max(1, points.Count);
+          for (long at = first - step; prefix.Count < needed && replay.Read(at, source) is double level; at -= step)
             prefix.Push(new Point(at, level));
           if (prefix.Count > 0)
           {
@@ -327,7 +341,7 @@ namespace Core.MarketAnalyzer.MarketData
             // An independent complete suffix is usable, but an unobserved
             // interval may have invalidated either earlier event.
             points.Clear();
-            series = series with { High = null, Low = null };
+            series = series with { High = null, Low = null, OldestWindow = null };
           }
           series = series with { Pending = null };
           foreach (var point in bridge) Advance(point);
@@ -357,9 +371,56 @@ namespace Core.MarketAnalyzer.MarketData
           Advance(new Point(close, value));
           dirty = true;
         }
+        string search = "since the first complete comparison. Historical turnover ranks are required.";
+        if (points.Count == required && replay != null && (series.High == null || series.Low == null))
+        {
+          // Also runs on a duplicate close, including the first raid after an
+          // upgrade from a full, eventless series. Searching newest first makes
+          // the first strict crossing on each side the only one we need.
+          bool firstSearch = series.OldestWindow == null;
+          var window = series.OldestWindow ?? points.ToList();
+          int scanned = 0;
+          while (series.High == null || series.Low == null)
+          {
+            long before = window[0].Close - step;
+            if (replay.Read(before, source) is not double older)
+            {
+              if (replay.AtCacheBoundary)
+                replay.RequestHistory(source == null ? BreadthExtremeDirection : VolumeConcentrationHighAgeMinutes,
+                  includeEventSearch: true);
+              break;
+            }
+            window.RemoveAt(window.Count - 1);
+            window.Insert(0, new Point(before, older));
+            var candidate = window[^1];
+            int direction = Classify(window, candidate.Level);
+            if (direction > 0 && series.High == null)
+              series = series with { High = new Event(candidate.Close, false, candidate.Level) };
+            if (direction < 0 && series.Low == null)
+              series = series with { Low = new Event(candidate.Close, false, candidate.Level) };
+            scanned++;
+          }
+          long comparisons = (close - window[^1].Close) / step + 1;
+          search = "in " + comparisons + " complete comparisons against the preceding " +
+            trend.BreadthExtremeLookbackMinutes + " minutes. " + replay.StopReason;
+          if (firstSearch || scanned > 0)
+          {
+            series = series with { OldestWindow = window };
+            dirty = true;
+            string Age(Event e) => e == null ? "unavailable" : e.Conflict ? "disputed" : (close - e.Close) / 60000 + "m";
+            report?.Invoke("Metric history " + trend.Name + "/" + (source ?? "Breadth") +
+              " checked " + scanned + " earlier comparisons from cached candles, high age=" + Age(series.High) +
+              ", low age=" + Age(series.Low) + ". " + replay.StopReason);
+          }
+        }
+        if (series.High != null && series.Low != null && series.OldestWindow != null)
+        {
+          series = series with { OldestWindow = null };
+          dirty = true;
+        }
         if (dirty) Save(path, series);
         if (points.Count < required) return Warming(points.Count);
-        return new Reading(series.High, series.Low, null);
+        return new Reading(series.High, series.Low, null, search);
       }
       catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
       {
@@ -388,7 +449,7 @@ namespace Core.MarketAnalyzer.MarketData
       {
         using var stream = File.OpenRead(path);
         // Scale the size guard with the configured history, including week-long windows.
-        if (stream.Length <= 1024L + 192L * limit)
+        if (stream.Length <= 1024L + 288L * limit)
         {
           Series series = JsonSerializer.Deserialize<Series>(stream, ReadOptions);
           if (series?.Identity != identity) return Empty();
@@ -399,7 +460,12 @@ namespace Core.MarketAnalyzer.MarketData
             (pending.Count > 0 && pending.Count <= limit && pending[0].Close > points[^1].Close + step &&
               pending.All(p => Aligned(p.Close) && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100) &&
               pending.Zip(pending.Skip(1), (a, b) => b.Close > a.Close).All(increasing => increasing));
+          bool ValidWindow(List<Point> window) => window == null ||
+            (points.Count == limit && window.Count == limit && window[^1].Close <= points[^1].Close &&
+              window.All(p => Aligned(p.Close) && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100) &&
+              window.Zip(window.Skip(1), (a, b) => b.Close - a.Close).All(diff => diff == step));
           if (points != null && points.Count > 0 && points.Count <= limit && ValidPending(series.Pending) &&
+            ValidWindow(series.OldestWindow) &&
             points.All(p => Aligned(p.Close) && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100) &&
             points.Zip(points.Skip(1), (a, b) => b.Close - a.Close).All(diff => diff == step) &&
             ValidEvent(series.High) && ValidEvent(series.Low))

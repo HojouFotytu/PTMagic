@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Earlier highs and lows.** Upgrades now search older closed candles even when a full comparison is already saved. The raid log reports recovered ages or the blocked historical input. A rally at its high has no pullback leaders yet. A missing event stays unavailable to triggers.
+
 - **Metric recovery.** PTMagic reconstructs missing uncapped breadth and volume observations from closed candles, preserves compatible history across settings changes and requests missing older ranges after a warm refresh. Ranked groups still need observed turnover rankings. Keep both the normalized candle cache and the breadth history on upgrade.
 
 - **Extreme history.** Append `HighAgeMinutes`, `LowAgeMinutes`, `DistanceFromHigh` or `DistanceFromLow` to `VolumeConcentration` or `TopNVolumeShare`. Both distances also work for `Breadth`. Distance is current minus the last strict event level. Volume observations advance once per complete trend period. Set `BreadthExtremeLookbackMinutes` to a whole number of those periods.

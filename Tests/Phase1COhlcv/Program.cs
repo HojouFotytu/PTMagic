@@ -51,6 +51,7 @@ internal static partial class Program
       TestContextualRisk();
       TestBreadthExtremes();
       TestHistoryRecovery();
+      TestFullWindowEventSearch();
       TestMarketTrendDelta();
       TestMarketTrendDeltaCoverageAndTime();
       Console.WriteLine("Phase 1C OHLCV metric tests passed: " + _passed + ".");
@@ -1233,6 +1234,9 @@ internal static partial class Program
     Near(up.MarketMetrics["RallyLeaderOverlapPercent"], 100, "same rally leader now declining");
     Near(Build(new[] { 81d, 100d, 104d, 100d }).MarketMetrics["DrawdownLeaderOverlapPercent"], 0,
       "equal market recovery with a different leader");
+    var freshRally = Build(turn, mirror: true).MarketMetrics["RallyLeaderOverlapExcess"];
+    Invalid(freshRally, "No qualifying response is distinct from zero overlap");
+    Assert(freshRally.InvalidReason.Contains("No pullback leaders"), "Latest high has no response denominator");
     Near(Build(turn).MarketMetrics["DrawdownRecoveryPercent"], 0, "fresh extreme has observed zero recovery");
     Invalid(Build(recovered, gap: true).MarketMetrics["DrawdownRecoveryPercent"], "three complete paths out of four fail coverage");
 

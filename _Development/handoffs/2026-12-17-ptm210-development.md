@@ -4,6 +4,10 @@
 
 **18 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
 
+## Stage 12 · Find earlier strict events after an upgrade
+
+An existing full comparison can still lack a high or low. Resume from the earliest checked window, preserve observed events, and stop at unexplained holes. Verified listing dates distinguish assets without a possible return. Review `Metric history H1/Breadth` and `M15/Breadth` on the first raid. Check recovered ages or the first blocking symbol. The 216h repository settings cover the 24h comparison and the extra 24h search without additional requests. The live cache may differ. The shared request limits are unchanged.
+
 ## Stage 11 · Automatic metric history recovery
 
 Rebuild uncapped breadth extremes, acceleration, consecutive changes and volume extremes from exact closed candles. Preserve observed levels by settings and retry gaps across restarts. Ranked trends still require observations. See [recovery and shared Binance limits](../ARCHITECTURE.md). Verify cold versus continuous readings, backfill logs and raid timing on both instances before deployment. No new feeds or settings.

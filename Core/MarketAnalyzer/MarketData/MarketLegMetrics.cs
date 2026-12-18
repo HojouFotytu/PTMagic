@@ -12,6 +12,9 @@ namespace Core.MarketAnalyzer.MarketData
   /// </summary>
   internal static class MarketLegMetrics
   {
+    internal const string NoPullback = "No pullback leaders have emerged since the rally high.";
+    internal const string NoRecovery = "No recovery leaders have emerged since the drawdown low.";
+
     private static readonly string[] Drawdown = { MarketTrendMetrics.DrawdownSizeInATR,
       MarketTrendMetrics.DrawdownRecoveryPercent, MarketTrendMetrics.DrawdownParticipationRecoveryPercent,
       MarketTrendMetrics.DrawdownLeaderOverlapPercent, MarketTrendMetrics.DrawdownLeaderOverlapExcess };
@@ -67,6 +70,7 @@ namespace Core.MarketAnalyzer.MarketData
             CalculatedAtUtc = asOf, SourceDataTimestampUtc = sourceTime,
             InvalidReason = valid ? "" : !ready ? "Insufficient aligned complete constituent paths or invalid basket."
               : !found ? "No originating directional excursion within this window."
+              : i == 4 ? (direction > 0 ? NoPullback : NoRecovery)
               : "The originating leg has no measurable denominator."
           };
           output[family[i]] = MarketMetricCoverage.Apply(feature, paths.Count, symbols.Length, asOf);

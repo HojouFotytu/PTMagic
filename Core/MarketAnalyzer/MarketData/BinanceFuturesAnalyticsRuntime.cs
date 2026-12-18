@@ -213,7 +213,7 @@ namespace Core.MarketAnalyzer.MarketData
         .Where(t => t != null && String.Equals(t.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
           && t.MaxMarkets <= 0 && MarketTrendTimeframe.Incompatibility(t, baseInterval) == null)
         .Select(t => MarketTrendHistoryRequirements.ReplaySlots(t, baseInterval,
-          MarketTrendMetricSelection.Select(t, analyzer))).DefaultIfEmpty(0).Max();
+          MarketTrendMetricSelection.Select(t, analyzer), includeEventSearch: true)).DefaultIfEmpty(0).Max();
       DataServiceInstance.Store.SetMaxCandlesPerSeries(targetHistoryCandles, replayCapacity);
 
       // For non-USD quote currencies, a fiat PriceTrend needs aligned
@@ -652,7 +652,7 @@ namespace Core.MarketAnalyzer.MarketData
             FilteredSymbols = settings.UseProfitTrailerEnabledPairs ? universe.Symbols : null
           });
           breadthHistory = new BreadthExtremeHistory(
-            Path.Combine(Environment.CurrentDirectory, "_data", "BreadthHistory"), policy);
+            Path.Combine(Environment.CurrentDirectory, "_data", "BreadthHistory"), policy, message => log.DoLogInfo(message));
         }
         MarketTrendAnalysisSnapshot analysis = MarketTrendAnalyticsEngine.Calculate(
           marketTrend,

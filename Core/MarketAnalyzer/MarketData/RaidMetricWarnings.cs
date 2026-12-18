@@ -244,7 +244,8 @@ namespace Core.MarketAnalyzer.MarketData
       Issue[] reportable = _issues.Values.Select(issue => FilterReportedNewMarkets(issue, newMarkets))
         .Where(issue => (issue.FailedRequests > 0 || issue.UnavailableAssets > 0 ||
           issue.GlobalFeature != null || issue.UnknownMetric) &&
-          !IsVerifiedFlatPath(issue) && !IsVerifiedHistoricalFlatPath(issue, deltas))
+          !IsVerifiedFlatPath(issue) && !IsVerifiedHistoricalFlatPath(issue, deltas) &&
+          !IsUnrequestedResponse(issue))
         .OrderBy(i => i.Trend, StringComparer.OrdinalIgnoreCase)
         .ThenBy(i => i.Metric, StringComparer.OrdinalIgnoreCase).ToArray();
       if (reportable.Length == 0 && String.IsNullOrWhiteSpace(_globalDecision))
@@ -263,6 +264,18 @@ namespace Core.MarketAnalyzer.MarketData
       }
 
       return lines;
+    }
+
+    // An extreme at the current close has no response leg yet. The regular
+    // trend INFO line carries that state. Always warn if a trigger needed it.
+    private static bool IsUnrequestedResponse(Issue issue)
+    {
+      var feature = issue.GlobalFeature;
+      if (issue.FailedRequests != 0 || issue.UnavailableAssets != 0 || issue.UnknownMetric ||
+          feature == null || feature.IsStale || feature.IsValid || feature.SampleCount <= 0 ||
+          feature.SampleCount != feature.EligibleSampleCount) return false;
+      return (issue.Metric == MarketTrendMetrics.RallyLeaderOverlapExcess && feature.InvalidReason == MarketLegMetrics.NoPullback)
+        || (issue.Metric == MarketTrendMetrics.DrawdownLeaderOverlapExcess && feature.InvalidReason == MarketLegMetrics.NoRecovery);
     }
 
     private static Issue FilterReportedNewMarkets(Issue original, NewMarketHistoryClassification newMarkets)
@@ -498,7 +511,12 @@ namespace Core.MarketAnalyzer.MarketData
         string requirement = required.Success
           ? "; at least " + (required.Groups["minimum"].Success ? required.Groups["minimum"].Value : required.Groups["minimum2"].Value) + " are required"
           : "";
-        if (eligible.HasValue && eligible.Value > 0)
+        if (eligible.HasValue && eligible.Value > 0 && available == eligible.Value)
+        {
+          message = "MarketTrend '" + issue.Trend + "' " + issue.Metric + " unavailable. " +
+            NaturalReason(feature.InvalidReason) + ". Current market coverage " + available + "/" + eligible.Value + ".";
+        }
+        else if (eligible.HasValue && eligible.Value > 0)
         {
           message = "MarketTrend '" + issue.Trend + "' cannot calculate " + issue.Metric +
             " because only " + available + " of " + eligible.Value +
