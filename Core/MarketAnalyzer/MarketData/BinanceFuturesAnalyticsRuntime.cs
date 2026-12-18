@@ -208,7 +208,13 @@ namespace Core.MarketAnalyzer.MarketData
       }
 
       int targetHistoryCandles = GetTargetHistoryCandles(storeDataMaxHours, baseInterval);
-      DataServiceInstance.Store.SetMaxCandlesPerSeries(targetHistoryCandles);
+      var analyzer = systemConfiguration.AnalyzerSettings;
+      int replayCapacity = (analyzer.MarketAnalyzer.MarketTrends ?? new List<MarketTrend>())
+        .Where(t => t != null && String.Equals(t.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
+          && t.MaxMarkets <= 0 && MarketTrendTimeframe.Incompatibility(t, baseInterval) == null)
+        .Select(t => MarketTrendHistoryRequirements.ReplaySlots(t, baseInterval,
+          MarketTrendMetricSelection.Select(t, analyzer))).DefaultIfEmpty(0).Max();
+      DataServiceInstance.Store.SetMaxCandlesPerSeries(targetHistoryCandles, replayCapacity);
 
       // For non-USD quote currencies, a fiat PriceTrend needs aligned
       // quote/USDT closes. Fetch the reference on the same exchange without

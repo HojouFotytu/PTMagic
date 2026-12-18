@@ -31,6 +31,7 @@ internal static class Program
       await TestIncompleteCacheBackfills(root);
       await TestIncompleteMemoryBackfills();
       await TestRangeExpansionAndGapRepair(root);
+      await TestMetricBackfill(root);
       TestCorruptionFailOpen(root);
       TestBoundedRestoration(root);
       TestFileSaveThrottle(root);
@@ -272,6 +273,55 @@ internal static class Program
       onboardDate: _ => Boundary.AddMinutes(-15));
     Assert(result[0].Succeeded && result[0].HistoricalBackfillRequestedCandleCount == 0,
       "No backfill before verified listing");
+    _passed++;
+  }
+
+  private static async Task TestMetricBackfill(string root)
+  {
+    var trend = new Core.Main.DataObjects.PTMagicData.MarketTrend { Name = "Replay", TrendMinutes = 5,
+      Metrics = "BreadthExtremeDirection", BreadthExtremeLookbackMinutes = 30 };
+    string[] symbols = Enumerable.Range(0, 10).Select(i => "R" + i + "USDT").ToArray();
+    int target = MarketTrendHistoryRequirements.ReplaySlots(trend, Interval, new[] { trend.Metrics });
+    Assert(target == 9, "Six earlier readings, one return, one reference and a forming slot");
+    var service = new MarketDataService(new MarketDataStore(4), NewCache(Path.Combine(root, "bootstrap")));
+    service.Store.SetMaxCandlesPerSeries(4, target);
+    foreach (var s in symbols)
+    {
+      service.Store.UpsertCandles(Candles(s, 3));
+      service.Store.UpsertCandle(Candle(s, Boundary, 103, closed: false));
+    }
+    var history = new BreadthExtremeHistory(Path.Combine(root, "observations"));
+    FeatureValueSnapshot Read() => MarketTrendAnalyticsEngine.Calculate(trend, symbols, Array.Empty<string>(),
+      service.Store, Interval, Boundary, breadthHistory: history).MarketMetrics[trend.Metrics];
+    var requests = new List<string>();
+    Task<List<MarketCandle>> Load(string symbol, int count, LogHelper logger, CancellationToken ct, DateTimeOffset anchor)
+    {
+      requests.Add(symbol);
+      Assert(count == 5 && anchor == Boundary.AddMinutes(-15).AddMilliseconds(-1), "Exact older range");
+      return Task.FromResult(Candles(symbol, count, -3));
+    }
+    async Task Refresh() => await service.RefreshAtAsync(symbols, Interval, 4, Load, Log, maxConcurrency: 1,
+      refreshAsOfUtc: Boundary, cacheExchange: "BinanceFutures", supportsHistoricalAnchors: true);
+    await Refresh();
+    Assert(requests.Count == 0 && !Read().IsValid, "No speculative backfill before a short comparison");
+    await Refresh();
+    Assert(requests.Count == 8 && !Read().IsValid, "One bounded batch cannot publish partial history");
+    await Refresh();
+    Assert(requests.Count == symbols.Length && requests.Distinct().Count() == symbols.Length && Read().IsValid,
+      "Only unfilled markets requested and no additional candle close needed");
+    await Refresh();
+    Assert(requests.Count == symbols.Length && service.Store.GetSnapshot(symbols[0], Interval, Boundary).SampleCount == 4,
+      "No repeats or changes to ordinary live candle retention");
+    var restored = new MarketDataStore(4);
+    restored.SetMaxCandlesPerSeries(4, target);
+    foreach (var symbol in symbols)
+      NewCache(Path.Combine(root, "bootstrap")).TryRestore("BinanceFutures", symbol, Interval, Boundary, restored, Log);
+    Assert(MarketTrendAnalyticsEngine.Calculate(trend, symbols, Array.Empty<string>(), restored, Interval, Boundary,
+      breadthHistory: new BreadthExtremeHistory(Path.Combine(root, "rebuilt"))).MarketMetrics[trend.Metrics].IsValid,
+      "Disk checkpoint alone can reconstruct after restart");
+    trend.MaxMarkets = 3;
+    Assert(MarketTrendHistoryRequirements.ReplaySlots(trend, Interval, new[] { trend.Metrics }) == 0,
+      "No extension for missing historical rankings");
     _passed++;
   }
 

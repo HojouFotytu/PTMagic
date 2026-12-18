@@ -198,7 +198,86 @@ namespace Core.MarketAnalyzer.MarketData
         }
       }).ConfigureAwait(false);
 
+      if (supportsHistoricalAnchors && _store.HasReplayRequests &&
+          statuses.All(s => s.Succeeded && !s.FullHistoryRequest))
+        await RefreshReplayAsync(distinctSymbols, interval, targetHistoryCandles, loader, log, cancellationToken,
+          refreshStartedUtc, cacheExchange, onboardDate).ConfigureAwait(false);
       return Array.AsReadOnly(statuses);
+    }
+
+    // One optional pass after the normal refresh. A short comparison requests
+    // only its own markets on the following raid. Never delay the current data
+    // behind a historical request or give replay a separate Binance transport.
+    private int replayCursor;
+
+    private async Task RefreshReplayAsync(string[] symbols, TimeSpan interval, int ordinary,
+      AnchoredMarketCandleLoader loader, LogHelper log, CancellationToken ct, DateTimeOffset now,
+      string exchange, Func<string, DateTimeOffset?> onboardDate)
+    {
+      const int pageLimit = 499, requestLimit = 8;
+      long step = (long)interval.TotalMilliseconds;
+      long forming = now.ToUnixTimeMilliseconds() / step * step;
+      int requests = 0, received = 0;
+      using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+      budget.CancelAfter(TimeSpan.FromSeconds(5));
+      for (int inspected = 0; inspected < symbols.Length && requests < requestLimit; inspected++)
+      {
+        ct.ThrowIfCancellationRequested();
+        if (budget.IsCancellationRequested) break;
+        replayCursor %= symbols.Length;
+        string symbol = symbols[replayCursor++];
+        int slots = _store.TakeReplayRequest(symbol, interval);
+        if (slots <= ordinary) continue;
+
+        long first = forming - (slots - 1L) * step;
+        if (onboardDate?.Invoke(symbol) is DateTimeOffset listed && listed > DateTimeOffset.UnixEpoch)
+          first = Math.Max(first, listed.ToUnixTimeMilliseconds() / step * step);
+        long last = forming - ordinary * step;
+        if (last < first) continue;
+        var existing = _store.GetReplaySnapshot(symbol, interval, now).ClosedCandles
+          .Select(c => c.OpenTimeUtc.ToUnixTimeMilliseconds()).ToHashSet();
+        while (last >= first && existing.Contains(last)) last -= step;
+        if (last < first) continue;
+        int count = 1;
+        while (count < pageLimit && last - count * step >= first && !existing.Contains(last - count * step)) count++;
+        long start = last - (count - 1L) * step;
+        var anchor = DateTimeOffset.FromUnixTimeMilliseconds(last + step - 1);
+        try
+        {
+          requests++;
+          var rows = await loader(symbol, count, log, budget.Token, anchor).ConfigureAwait(false);
+          var matching = MatchingCandles(rows, symbol, interval, start, last, forming);
+          if (matching.Count == 0) continue;
+          _store.UpsertCandles(matching);
+          received += matching.Count;
+          if (!string.IsNullOrWhiteSpace(exchange))
+            _warmStartCache?.TrySave(exchange, symbol, interval, now, _store, log, forceSave: true);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested) { break; }
+        catch (Exception ex)
+        {
+          log.DoLogWarn("Metric history repair deferred for " + symbol + ". " + ex.Message);
+          break;
+        }
+      }
+      if (requests > 0) log.DoLogInfo("Metric history repair requested " + requests +
+        " older kline pages and received " + received + " closed candles.");
+    }
+
+    private static List<MarketCandle> MatchingCandles(List<MarketCandle> rows, string symbol,
+      TimeSpan interval, long start, long last, long forming)
+    {
+      long step = (long)interval.TotalMilliseconds;
+      var matching = (rows ?? new List<MarketCandle>()).Where(c => c != null &&
+        String.Equals(c.Symbol, symbol, StringComparison.OrdinalIgnoreCase) && c.Interval == interval &&
+        c.OpenTimeUtc.ToUnixTimeMilliseconds() >= start && c.OpenTimeUtc.ToUnixTimeMilliseconds() <= last &&
+        c.OpenTimeUtc.ToUnixTimeMilliseconds() % step == 0 &&
+        c.CloseTimeUtc == c.OpenTimeUtc.Add(interval).AddMilliseconds(-1) &&
+        (c.OpenTimeUtc.ToUnixTimeMilliseconds() == forming ? !c.IsClosed : c.IsClosed))
+        .GroupBy(c => c.OpenTimeUtc).Select(g => g.Last()).ToList();
+      foreach (var candle in matching) MarketDataStore.ValidateCandle(candle);
+      return matching;
     }
 
     private sealed class MissingRange
@@ -274,14 +353,7 @@ namespace Core.MarketAnalyzer.MarketData
             requested += count;
             if (historical && !cold) historicalRequested += count;
             var rows = await loader(symbol, count, log, ct, anchor).ConfigureAwait(false);
-            var matching = (rows ?? new List<MarketCandle>()).Where(c => c != null &&
-              String.Equals(c.Symbol, symbol, StringComparison.OrdinalIgnoreCase) && c.Interval == interval &&
-              c.OpenTimeUtc.ToUnixTimeMilliseconds() >= start && c.OpenTimeUtc.ToUnixTimeMilliseconds() <= last &&
-              c.OpenTimeUtc.ToUnixTimeMilliseconds() % step == 0 &&
-              c.CloseTimeUtc == c.OpenTimeUtc.Add(interval).AddMilliseconds(-1) &&
-              (c.OpenTimeUtc.ToUnixTimeMilliseconds() == forming ? !c.IsClosed : c.IsClosed))
-              .GroupBy(c => c.OpenTimeUtc).Select(g => g.Last()).ToList();
-            foreach (var candle in matching) MarketDataStore.ValidateCandle(candle);
+            var matching = MatchingCandles(rows, symbol, interval, start, last, forming);
             _store.UpsertCandles(matching);
             received += matching.Count;
             if (historical && !cold)

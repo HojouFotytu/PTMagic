@@ -2,9 +2,11 @@
 
 ## 2.10 at a glance
 
+- **Metric recovery.** PTMagic reconstructs missing uncapped breadth and volume observations from closed candles, preserves compatible history across settings changes and requests missing older ranges after a warm refresh. Ranked groups still need observed turnover rankings. Keep both the normalized candle cache and the breadth history on upgrade.
+
 - **Extreme history.** Append `HighAgeMinutes`, `LowAgeMinutes`, `DistanceFromHigh` or `DistanceFromLow` to `VolumeConcentration` or `TopNVolumeShare`. Both distances also work for `Breadth`. Distance is current minus the last strict event level. Volume observations advance once per complete trend period. Set `BreadthExtremeLookbackMinutes` to a whole number of those periods.
 
-- **Breadth changes.** `BreadthAcceleration` compares two successive changes in percentage points. `BreadthStrengtheningCount` and `BreadthWeakeningCount` count consecutive changes on the same valid markets. Missing closes interrupt the comparison.
+- **Breadth changes.** `BreadthAcceleration` compares two successive changes in percentage points. `BreadthStrengtheningCount` and `BreadthWeakeningCount` count consecutive changes on the same valid markets. Unrepaired gaps interrupt the comparison.
 
 - **Trade activity.** `TradeCountExpansion` measures trades relative to the prior complete periods. `AverageTradeSizeChange` measures the percentage change in quote volume per trade. Use `MedianTradeCountExpansion` and `MedianAverageTradeSizeChange` for Globals.
 

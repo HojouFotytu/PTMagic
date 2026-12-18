@@ -20,7 +20,7 @@ namespace Core.MarketAnalyzer.MarketData
     private const int Version = 2;
     private const int LegacyVersion = 1;
     private const int EndMarker = 0x43414348;
-    private const int MaximumFileCandles = 500000;
+    internal const int MaximumFileCandles = 500000;
     private const long MaximumCompressedFileBytes = 128L * 1024 * 1024;
     private readonly string _rootDirectory;
     private readonly TimeSpan _minimumSaveInterval;
@@ -162,7 +162,7 @@ namespace Core.MarketAnalyzer.MarketData
             return false;
         }
 
-        MarketDataSeriesSnapshot snapshot = store.GetSnapshot(symbol, interval, asOfUtc);
+        MarketDataSeriesSnapshot snapshot = store.GetReplaySnapshot(symbol, interval, asOfUtc);
         MarketCandle[] complete = snapshot.ClosedCandles
           .Where(candle => candle.CloseTimeUtc <= DateTimeOffset.UtcNow)
           .ToArray();

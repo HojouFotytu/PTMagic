@@ -50,11 +50,12 @@ namespace Core.MarketAnalyzer.MarketData
     public static bool IsMotion(string metric) => metric is BreadthAcceleration
       or BreadthStrengtheningCount or BreadthWeakeningCount;
 
-    private sealed record Motion(string Identity, long Close, double Level, double? Change, double? Acceleration, int Run);
+    private sealed record Motion(string Identity, long Close, double Level, double? Change, double? Acceleration, int Run,
+      Motion Anchor = null, List<Point> Tail = null);
 
     internal void PublishMotion(MarketTrend trend, string exchange, string quote, TimeSpan interval,
       DateTimeOffset endpoint, FeatureValueSnapshot source, IEnumerable<string> constituents,
-      IEnumerable<string> enabled, IDictionary<string, FeatureValueSnapshot> output)
+      IEnumerable<string> enabled, IDictionary<string, FeatureValueSnapshot> output, ClosedMetricReplay replay = null)
     {
       Motion state = null;
       string reason = "Requires consecutive closed breadth observations from the same markets.";
@@ -69,24 +70,68 @@ namespace Core.MarketAnalyzer.MarketData
         try
         {
           Directory.CreateDirectory(directory);
-          string path = Path.Combine(directory, Digest(name) + "-" + step + "-motion.json");
+          string legacy = Path.Combine(directory, Digest(name) + "-" + step + "-motion.json");
+          string policy = Digest(JsonSerializer.Serialize(new { name, exchange, quote, step, trend.TrendMinutes,
+            trend.TrendCurrency, trend.MaxMarkets, trend.AllowedMarkets, trend.IgnoredMarkets, populationPolicy }));
+          string path = Path.Combine(directory, policy + "-motion.json");
           using var guard = File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
           Motion prior = null;
-          try { prior = JsonSerializer.Deserialize<Motion>(File.ReadAllBytes(path), ReadOptions); }
+          try { prior = JsonSerializer.Deserialize<Motion>(File.ReadAllBytes(File.Exists(path) ? path : legacy), ReadOptions); }
           catch (FileNotFoundException) { }
           catch (JsonException) { }
-          if (prior?.Identity != identity) prior = null;
-          if (prior != null && prior.Close >= close)
+          if (prior != null && prior.Identity != identity)
+          {
+            // An observed membership change is a real break, even on a fully cached store.
+            prior = null;
+            replay = null;
+          }
+          bool retry = prior?.Close == close && prior.Level == value && prior.Tail != null && replay != null;
+          if (prior != null && prior.Close >= close && !retry)
           {
             if (prior.Close == close && prior.Level == value) state = prior;
             else reason = "Conflicting or older breadth observation.";
           }
           else
           {
-            bool consecutive = prior != null && close - prior.Close == step;
-            double? change = consecutive ? value - prior.Level : null;
-            int run = change > 0 ? Math.Max(0, prior.Run) + 1 : change < 0 ? Math.Min(0, prior.Run) - 1 : 0;
-            var next = new Motion(identity, close, value, change, change - prior?.Change, run);
+            Motion Advance(Motion previous, long at, double level)
+            {
+              double? change = previous != null && at - previous.Close == step ? level - previous.Level : null;
+              int run = change > 0 ? Math.Max(0, previous.Run) + 1 : change < 0 ? Math.Min(0, previous.Run) - 1 : 0;
+              return new Motion(identity, at, level, change, change - previous?.Change, run);
+            }
+
+            // Keep the last confirmed run and the observed suffix until the
+            // gap is repaired or a tie/reversal makes earlier motion irrelevant.
+            Motion anchor = prior?.Tail == null ? prior : prior.Anchor;
+            var tail = prior?.Tail ?? new List<Point>();
+            if (!retry) tail.Add(new Point(close, value));
+            var missing = new Stack<Point>();
+            int index = tail.Count - 1;
+            long at = close;
+            while (at > (anchor?.Close ?? 0))
+            {
+              double? level = index >= 0 && tail[index].Close == at ? tail[index--].Level : replay?.Read(at);
+              if (!level.HasValue) break;
+              missing.Push(new Point(at, level.Value));
+              at -= step;
+            }
+            Motion next = anchor;
+            bool unresolved = replay != null && at != anchor?.Close;
+            foreach (var point in missing)
+            {
+              var previous = next;
+              next = Advance(previous, point.Close, point.Level);
+              if (next.Acceleration.HasValue && (next.Run == 0 || Math.Abs(next.Run) <= Math.Abs(previous.Run) ||
+                  Math.Sign(next.Run) != Math.Sign(previous.Run))) unresolved = false;
+            }
+            if (unresolved)
+            {
+              if (!next.Acceleration.HasValue) replay.RequestHistory(BreadthAcceleration);
+              if (missing.Count > tail.Count) tail = missing.ToList();
+              // A strictly monotone breadth run has at most one step per member.
+              if (tail.Count > source.SampleCount + 2) tail.RemoveRange(0, tail.Count - 2);
+              next = next with { Anchor = anchor, Tail = tail };
+            }
             File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(next));
             File.Move(path + ".tmp", path, true);
             state = next;
@@ -125,7 +170,7 @@ namespace Core.MarketAnalyzer.MarketData
 
     private readonly record struct Point(long Close, double Level);
     internal sealed record Event(long Close, bool Conflict, double? Level = null);
-    private sealed record Series(string Identity, List<Point> Points, Event High, Event Low);
+    private sealed record Series(string Identity, List<Point> Points, Event High, Event Low, List<Point> Pending = null);
 
     internal sealed record Reading(Event High, Event Low, string Error)
     {
@@ -176,7 +221,8 @@ namespace Core.MarketAnalyzer.MarketData
       Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     internal Reading Observe(MarketTrend trend, string exchange, string quote, TimeSpan interval,
-      DateTimeOffset endpoint, FeatureValueSnapshot breadth, string source = null, string members = "")
+      DateTimeOffset endpoint, FeatureValueSnapshot breadth, string source = null, string members = "",
+      ClosedMetricReplay replay = null)
     {
       string incompatible = source == null ? Incompatibility(trend, interval) : PeriodError(trend);
       if (incompatible != null) return Reading.Unknown(incompatible);
@@ -197,17 +243,92 @@ namespace Core.MarketAnalyzer.MarketData
         trend.TrendCurrency, trend.MaxMarkets, trend.AllowedMarkets, trend.IgnoredMarkets, populationPolicy
       }));
 
+      // Rotate storage by settings, not by transient ticker membership.
+      string key = source == TopNVolumeShare ? Digest(identity + "/" + trend.TopNVolumeCount) : identity;
       if (source != null)
         identity = Digest(identity + "/" + members + "/" + (source == TopNVolumeShare ? trend.TopNVolumeCount : 0));
       try
       {
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, Digest(name) + "-" + minutes + "m.json");
+        string legacy = Path.Combine(directory, Digest(name) + "-" + minutes + "m.json");
+        string path = Path.Combine(directory, key + "-" + minutes + "m.json");
         using var guard = File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        Series series = Load(path, identity, required, step, out bool damaged);
+        Series series = Load(File.Exists(path) ? path : legacy, identity, required, step, out bool damaged);
         var points = series.Points;
-        if (points.Count > 0 && close < points[^1].Close)
+        if (points.Count > 0 && close < (series.Pending?.LastOrDefault().Close ?? points[^1].Close))
           return Reading.Unknown("An older close cannot replace newer breadth history.");
+
+        void Advance(Point point)
+        {
+          if (points.Count == required) points.RemoveAt(0);
+          points.Add(point);
+          if (points.Count != required) return;
+          int direction = Classify(points, point.Level);
+          var evt = new Event(point.Close, false, point.Level);
+          if (direction > 0) series = series with { High = evt };
+          if (direction < 0) series = series with { Low = evt };
+        }
+
+        Reading Warming(int count)
+        {
+          replay?.RequestHistory(source == null ? BreadthExtremeDirection : VolumeConcentrationHighAgeMinutes);
+          return Reading.Unknown((damaged ? "Invalid history discarded. " : "") +
+            "Consecutive closed " + minutes + "m " + (source ?? "breadth") + " readings: " + count + "/" + required + ".");
+        }
+
+        // Prepend available closes, including earlier comparisons that can establish
+        // an older event. Saved observations always win over a recomputation.
+        bool dirty = false;
+        if (points.Count < required && replay != null)
+        {
+          var prefix = new Stack<Point>();
+          long first = points.Count == 0 ? close : points[0].Close;
+          for (long at = first - step; replay.Read(at, source) is double level; at -= step)
+            prefix.Push(new Point(at, level));
+          if (prefix.Count > 0)
+          {
+            var saved = points.ToArray();
+            points.Clear();
+            foreach (var point in prefix) Advance(point);
+            foreach (var point in saved) Advance(point);
+            dirty = true;
+          }
+        }
+
+        if (points.Count > 0 && close - points[^1].Close > step)
+        {
+          // Keep both sides of an unresolved hole. A later raid can supply the
+          // missing candles, even when the current close has not changed.
+          var pending = series.Pending ?? new List<Point>();
+          var known = pending.ToDictionary(p => p.Close, p => p.Level);
+          var bridge = new Stack<Point>();
+          long at = close - step;
+          while (at > points[^1].Close)
+          {
+            double? level = known.TryGetValue(at, out double saved) ? saved : replay?.Read(at, source);
+            if (!level.HasValue) break;
+            bridge.Push(new Point(at, level.Value));
+            at -= step;
+          }
+          if (at != points[^1].Close)
+          {
+            if (bridge.Count + 1 < required)
+            {
+              if (!known.ContainsKey(close)) pending.Add(new Point(close, value));
+              if (pending.Count > required) pending.RemoveAt(0);
+              Save(path, series with { Pending = pending });
+              return Warming(bridge.Count + 1);
+            }
+            // An independent complete suffix is usable, but an unobserved
+            // interval may have invalidated either earlier event.
+            points.Clear();
+            series = series with { High = null, Low = null };
+          }
+          series = series with { Pending = null };
+          foreach (var point in bridge) Advance(point);
+          if (known.TryGetValue(close, out double original)) Advance(new Point(close, original));
+          dirty = true;
+        }
 
         if (points.Count > 0 && close == points[^1].Close)
         {
@@ -222,32 +343,17 @@ namespace Core.MarketAnalyzer.MarketData
               var conflict = new Event(close, true);
               if (first == 1 || repeated == 1) series = series with { High = conflict };
               if (first == -1 || repeated == -1) series = series with { Low = conflict };
-              Save(path, series);
+              dirty = true;
             }
           }
         }
         else
         {
-          // A missed close may hide either event. Never revive a pre-gap timestamp.
-          if (points.Count > 0 && close - points[^1].Close != step)
-          {
-            points.Clear();
-            series = series with { High = null, Low = null };
-          }
-          if (points.Count == required) points.RemoveAt(0);
-          points.Add(new Point(close, value));
-          if (points.Count == required)
-          {
-            int direction = Classify(points, value);
-            if (direction > 0) series = series with { High = new Event(close, false, value) };
-            if (direction < 0) series = series with { Low = new Event(close, false, value) };
-          }
-          Save(path, series);
+          Advance(new Point(close, value));
+          dirty = true;
         }
-
-        if (points.Count < required)
-          return Reading.Unknown((damaged ? "Invalid history discarded. " : "") +
-            "Consecutive closed " + minutes + "m " + (source ?? "breadth") + " readings: " + points.Count + "/" + required + ".");
+        if (dirty) Save(path, series);
+        if (points.Count < required) return Warming(points.Count);
         return new Reading(series.High, series.Low, null);
       }
       catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
@@ -277,14 +383,18 @@ namespace Core.MarketAnalyzer.MarketData
       {
         using var stream = File.OpenRead(path);
         // Scale the size guard with the configured history, including week-long windows.
-        if (stream.Length <= 1024L + 96L * limit)
+        if (stream.Length <= 1024L + 192L * limit)
         {
           Series series = JsonSerializer.Deserialize<Series>(stream, ReadOptions);
           if (series?.Identity != identity) return Empty();
           var points = series.Points;
           bool ValidEvent(Event e) => e == null || (points.Count == limit &&
             Aligned(e.Close) && e.Close <= points[^1].Close);
-          if (points != null && points.Count > 0 && points.Count <= limit &&
+          bool ValidPending(List<Point> pending) => pending == null ||
+            (pending.Count > 0 && pending.Count <= limit && pending[0].Close > points[^1].Close + step &&
+              pending.All(p => Aligned(p.Close) && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100) &&
+              pending.Zip(pending.Skip(1), (a, b) => b.Close > a.Close).All(increasing => increasing));
+          if (points != null && points.Count > 0 && points.Count <= limit && ValidPending(series.Pending) &&
             points.All(p => Aligned(p.Close) && double.IsFinite(p.Level) && p.Level >= 0 && p.Level <= 100) &&
             points.Zip(points.Skip(1), (a, b) => b.Close - a.Close).All(diff => diff == step) &&
             ValidEvent(series.High) && ValidEvent(series.Low))

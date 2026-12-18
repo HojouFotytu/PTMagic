@@ -113,9 +113,11 @@ internal static partial class Program
         Assert(gap.MarketMetrics[BreadthExtremeAgeMinutes].InvalidReason.Contains((i - 42) + "/4"), "consecutive recovery");
       }
       Event(46, 6, 1, 0, null);
+      var previousFiles = Directory.GetFiles(root, "*-5m.json");
       Assert(At(trend, 47, 5, policy: "B").MarketMetrics[BreadthExtremeAgeMinutes].InvalidReason.Contains("1/4"),
         "population policy change isolates history");
-      string file = Directory.GetFiles(root, "*-5m.json").Single();
+      string file = Directory.GetFiles(root, "*-5m.json").Except(previousFiles).Single();
+      Event(47, 5, 1, 5, null);
       File.WriteAllText(file, "{");
       Assert(At(trend, 48, 5, policy: "B").MarketMetrics[BreadthExtremeAgeMinutes].InvalidReason.Contains("1/4"),
         "damaged history never supplies an event");

@@ -2,11 +2,15 @@
 
 [Current stage, test results and next step](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs/blob/main/handoffs/2026-12-17-ptm210-development.md)
 
-**17 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
+**18 December 2026 KST** · Core, Analyzer, Monitor and regression tests. Leave strategies, presets, deployment scripts and running bots unchanged.
 
-## PTMagic 2.10.0 deployment candidate
+## Stage 11 · Automatic metric history recovery
 
-Build Core, PTMagic and Monitor together from this commit using the [Release build instructions](../README.md). The application source matches [tested revision 66975c09](https://github.com/HojouFotytu/PTMagic/commit/66975c09b15a976a5229e7342d6b9cdf111faa6f). Only development notes and offline analysis tools have changed since that run.
+Rebuild uncapped breadth extremes, acceleration, consecutive changes and volume extremes from exact closed candles. Preserve observed levels by settings and retry gaps across restarts. Ranked trends still require observations. See [recovery and shared Binance limits](../ARCHITECTURE.md). Verify cold versus continuous readings, backfill logs and raid timing on both instances before deployment. No new feeds or settings.
+
+## Previous PTMagic 2.10.0 deployment candidate
+
+Build Core, PTMagic and Monitor together from [ae8b209c](https://github.com/HojouFotytu/PTMagic/commit/ae8b209cf11e1ebf2c972a59631512bf2b947f2b) using the [Release build instructions](../README.md). The application source matches [tested revision 66975c09](https://github.com/HojouFotytu/PTMagic/commit/66975c09b15a976a5229e7342d6b9cdf111faa6f). Only development notes and offline analysis tools have changed between that run and the previous candidate.
 
 Preserve each instance’s settings and caches. Stagger restarts and confirm both Core processes share the [Binance quota directory](../ARCHITECTURE.md). Verify the source revision in each Core log and the build number in both Monitors. Check `BINANCE USAGE`, delivery status and candle freshness. The existing 3m raid interval with a 5m source retains independent scheduling. No new Binance feeds are enabled.
 

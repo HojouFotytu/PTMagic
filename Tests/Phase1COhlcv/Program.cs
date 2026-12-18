@@ -50,6 +50,7 @@ internal static partial class Program
       TestMedianReturnInPriorATR();
       TestContextualRisk();
       TestBreadthExtremes();
+      TestHistoryRecovery();
       TestMarketTrendDelta();
       TestMarketTrendDeltaCoverageAndTime();
       Console.WriteLine("Phase 1C OHLCV metric tests passed: " + _passed + ".");
@@ -137,7 +138,12 @@ internal static partial class Program
       Near(result["TopNVolumeShareDistanceFromHigh"], -20, "Share difference");
       Near(result["TopNVolumeShareLowAgeMinutes"], 0, "Independent low");
       Period(4, 50); Period(5, 60);
-      Invalid(Read(60)["VolumeConcentrationDistanceFromHigh"], "Gap resets comparison");
+      Near(Read(60)["VolumeConcentrationDistanceFromHigh"], 0, "Replayed full missed period");
+      Near(Read(60)["TopNVolumeShareLowAgeMinutes"], 10, "Missed period supplied the low");
+      Period(7, 70);
+      Invalid(Read(80)["TopNVolumeShareLowAgeMinutes"], "Missing period blocks earlier event");
+      Period(6, 55);
+      Near(Read(80)["TopNVolumeShareLowAgeMinutes"], 10, "Same-period retry bridges recovered candles");
       _passed++;
     }
     finally { dir.Delete(true); }
@@ -176,7 +182,7 @@ internal static partial class Program
       Add(4, 3); Near(Read(4)["BreadthStrengtheningCount"], 0, "Tie ends streak");
       Add(5, 1); Near(Read(5)["BreadthWeakeningCount"], 1, "First decline");
       Add(6, 0); Invalid(Read(6, 3)["BreadthWeakeningCount"], "Changed population");
-      Add(7, 1); Add(8, 2); Invalid(Read(8, 3)["BreadthStrengtheningCount"], "Interrupted observations");
+      Add(7, 1); Add(8, 2); Near(Read(8, 3)["BreadthStrengtheningCount"], 2, "Intermediate close recovered");
       _passed++;
     }
     finally { dir.Delete(true); }

@@ -184,7 +184,9 @@ namespace Core.Helper
             warnings.Add("MarketTrend '" + trend.Name + "' breadth extremes unavailable. " + reason);
           else if (settings.MarketAnalyzer.IntervalMinutes > interval.TotalMinutes)
             warnings.Add("MarketTrend '" + trend.Name + "' breadth extremes require each closed candle. " +
-              "IntervalMinutes exceeds CandleIntervalMinutes and can leave gaps in the history.");
+              "IntervalMinutes exceeds CandleIntervalMinutes. " + (trend.MaxMarkets > 0
+                ? "Missing historical turnover ranks cannot be recovered from candles."
+                : "Recovery requires complete closed candles for the market group."));
         }
       }
       foreach (GlobalSetting setting in settings.GlobalSettings ?? new List<GlobalSetting>())

@@ -17,6 +17,7 @@ Use `AtLeast`, `AtMost` or `Exactly` with an integer from zero through the numbe
 
 ## Failure cases to preserve
 
+- **Metric history.** [ClosedMetricReplay](../Core/MarketAnalyzer/MarketData/ClosedMetricReplay.cs) reconstructs uncapped breadth and volume comparisons from closed candles for the current market group. Keep `_data/BreadthHistory` and `_data/NormalizedOhlcvCache` across upgrades. The next successful warm refresh can fetch older missing ranges for short comparisons. It uses the same limiter, up to eight 499-candle pages and a five-second cancellation budget per instance per raid. Historical ticker rankings cannot be inferred.
 - **Shared IP.** The [Binance limiter](../Core/MarketAnalyzer/BinanceRateLimiter.cs) shares requests and cooldowns by Binance host under the OS user's local application data in `PTMagic/BinanceLimits`. For different users on one machine, set `PTMAGIC_BINANCE_STATE_DIR` to the same writable absolute local directory. Do not delete active state. Separate machines and non-PTM clients do not participate. Monitor combined IP use during startup and gap repair.
 - **Incomplete analysis.** A completed raid can select a configured `FAILSAFE` and suppress SMS. Without it, Core uses the best available evidence. The watchdog only warns when analysis stalls. It cannot replace an acknowledged setting.
 - **Monitor disagrees with Core.** Check `PTMagicBasePath` and the last delivery result. [Decision history](../Core/Helper/DecisionHistory.cs) records what Core evaluated. A selected Global alone does not prove delivery.

@@ -150,6 +150,9 @@ namespace Core.MarketAnalyzer.MarketData
           calculatedAtUtc,
           marketTrend.TrendMinutes), globalReturns.Count, globalUniverse.Length, calculatedAtUtc);
       }
+      var replay = breadthHistory != null && marketTrend.MaxMarkets <= 0 &&
+        enabledMetrics.Any(BreadthExtremeHistory.Recorded)
+        ? new ClosedMetricReplay(marketTrend, globalUniverse, quote, interval, calculatedAtUtc, store) : null;
       if (needsBreadth)
       {
         var breadth = MarketMetricCoverage.Apply(
@@ -161,7 +164,8 @@ namespace Core.MarketAnalyzer.MarketData
           if (breadthHistory != null)
             breadthHistory.PublishMotion(marketTrend, exchangeName, quote, interval,
               GetExpectedClosedCandleCloseTime(calculatedAtUtc, interval), breadth,
-              globalUniverse.Where(s => returns.TryGetValue(s, out var r) && IsUsable(r)), enabledMetrics, marketMetrics);
+              globalUniverse.Where(s => returns.TryGetValue(s, out var r) && IsUsable(r)), enabledMetrics, marketMetrics,
+              globalReturns.Count == globalUniverse.Length ? replay : null);
           else foreach (string key in enabledMetrics.Where(BreadthExtremeHistory.IsMotion))
             marketMetrics[key] = new FeatureValueSnapshot { CalculatedAtUtc = calculatedAtUtc,
               InvalidReason = "Requires recorded breadth observations." };
@@ -169,7 +173,7 @@ namespace Core.MarketAnalyzer.MarketData
         if (extreme)
         {
           var reading = breadthHistory?.Observe(marketTrend, exchangeName, quote, interval,
-            GetExpectedClosedCandleCloseTime(calculatedAtUtc, interval), breadth)
+            GetExpectedClosedCandleCloseTime(calculatedAtUtc, interval), breadth, replay: replay)
             ?? BreadthExtremeHistory.Reading.Unknown("Requires recorded live breadth history.");
           foreach (string metric in enabledMetrics.Where(BreadthExtremeHistory.IsMetric))
             marketMetrics[metric] = reading.Feature(metric, breadth);
@@ -322,7 +326,7 @@ namespace Core.MarketAnalyzer.MarketData
           var level = marketMetrics[group.Key];
           var endpoint = GetExpectedClosedCandleCloseTime(calculatedAtUtc, TimeSpan.FromMinutes(marketTrend.TrendMinutes));
           var reading = breadthHistory?.Observe(marketTrend, exchangeName, quote, interval, endpoint,
-            level, group.Key, string.Join(",", globalUniverse.OrderBy(s => s, StringComparer.OrdinalIgnoreCase)))
+            level, group.Key, string.Join(",", globalUniverse.OrderBy(s => s, StringComparer.OrdinalIgnoreCase)), replay)
             ?? BreadthExtremeHistory.Reading.Unknown("Requires recorded volume history.");
           foreach (string key in group) marketMetrics[key] = reading.Feature(key, level);
           if (!Requested(group.Key)) marketMetrics.Remove(group.Key);

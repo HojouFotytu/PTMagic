@@ -30,6 +30,26 @@ namespace Core.MarketAnalyzer.MarketData
 
   public static class MarketTrendHistoryRequirements
   {
+    // Bootstrap is optional and separate from the retention needed to keep a
+    // live metric valid. Include the forming slot and the worst UTC alignment.
+    public static int ReplaySlots(MarketTrend trend, TimeSpan interval, IEnumerable<string> metrics)
+    {
+      if (trend.MaxMarkets > 0 || !MarketTrendTimeframe.IsSupportedSource((int)interval.TotalMinutes) ||
+          MarketTrendTimeframe.Incompatibility(trend, interval) != null) return 0;
+      long bars = trend.TrendMinutes / (int)interval.TotalMinutes;
+      long prior = trend.BreadthExtremeLookbackMinutes / (int)interval.TotalMinutes;
+      long slots = 0;
+      foreach (var metric in metrics)
+      {
+        if (BreadthExtremeHistory.IsMotion(metric)) slots = Math.Max(slots, bars + 4);
+        if (BreadthExtremeHistory.IsMetric(metric) && BreadthExtremeHistory.Incompatibility(trend, interval) == null)
+          slots = Math.Max(slots, prior + bars + 2);
+        if (BreadthExtremeHistory.PeriodSource(metric) != null && BreadthExtremeHistory.PeriodError(trend) == null)
+          slots = Math.Max(slots, prior + 2 * bars);
+      }
+      return (int)Math.Min(slots, MarketDataWarmStartCache.MaximumFileCandles);
+    }
+
     public static IReadOnlyList<MarketTrendHistoryRequirement> Describe(MarketTrend trend,
       IReadOnlyCollection<string> metrics, TimeSpan sourceInterval, DateTimeOffset asOfUtc,
       int? configuredStoreDataMaxHours = null,
@@ -93,7 +113,7 @@ namespace Core.MarketAnalyzer.MarketData
             + "At least 90% coverage; the same assets and closed endpoints define the originating excursion and response.";
         }
         else if (BreadthExtremeHistory.IsMotion(metric))
-          basis = "One rolling breadth return per source close. Local consecutive observations require identical valid markets.";
+          basis = "One rolling breadth return per source close. Consecutive observations require identical valid markets. Uncapped trends can recover from closed candles.";
         else if (BreadthExtremeHistory.IsMetric(metric))
         {
           // Only the current return needs OHLCV retention. The longer comparison
@@ -102,7 +122,7 @@ namespace Core.MarketAnalyzer.MarketData
           basis = BreadthExtremeHistory.Incompatibility(trend, sourceInterval) ??
             "Rolling " + trend.TrendMinutes + "m breadth versus " +
             (trend.BreadthExtremeLookbackMinutes / minutes) + " preceding closed " + minutes +
-            "m levels (" + trend.BreadthExtremeLookbackMinutes + " minutes). Uses local history and uncapped event ages.";
+            "m levels (" + trend.BreadthExtremeLookbackMinutes + " minutes). Keeps original levels and uncapped event ages. Only unranked history can be rebuilt from candles.";
         }
         else if (metric == MarketTrendMetrics.Top50Breadth || metric == MarketTrendMetrics.Top75Breadth ||
           metric == MarketTrendMetrics.Top100Breadth)

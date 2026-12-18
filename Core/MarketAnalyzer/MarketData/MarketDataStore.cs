@@ -12,6 +12,20 @@ namespace Core.MarketAnalyzer.MarketData
   {
     private readonly ConcurrentDictionary<MarketSeriesKey, SeriesBuffer> _series = new ConcurrentDictionary<MarketSeriesKey, SeriesBuffer>();
     private int _maxCandlesPerSeries;
+    private int _replayCapacity;
+    private readonly ConcurrentDictionary<MarketSeriesKey, int> _replayRequests = new();
+
+    internal bool HasReplayRequests => !_replayRequests.IsEmpty;
+
+    internal void RequestReplay(string symbol, TimeSpan interval, int slots)
+    {
+      if (slots <= MaxCandlesPerSeries) return;
+      _replayRequests.AddOrUpdate(new MarketSeriesKey(symbol, interval), slots, (_, previous) => Math.Max(previous, slots));
+    }
+
+    internal int TakeReplayRequest(string symbol, TimeSpan interval) =>
+      _replayRequests.TryRemove(new MarketSeriesKey(symbol, interval), out int slots)
+        ? Math.Min(slots, _replayCapacity) : 0;
 
     public MarketDataStore(int maxCandlesPerSeries = 2000)
     {
@@ -26,7 +40,7 @@ namespace Core.MarketAnalyzer.MarketData
     public int MaxCandlesPerSeries => _maxCandlesPerSeries;
     public int SeriesCount => _series.Count;
 
-    public void SetMaxCandlesPerSeries(int maxCandlesPerSeries)
+    public void SetMaxCandlesPerSeries(int maxCandlesPerSeries, int replayCapacity = 0)
     {
       if (maxCandlesPerSeries <= 0)
       {
@@ -34,9 +48,10 @@ namespace Core.MarketAnalyzer.MarketData
       }
 
       _maxCandlesPerSeries = maxCandlesPerSeries;
+      _replayCapacity = Math.Max(maxCandlesPerSeries, replayCapacity);
       foreach (SeriesBuffer buffer in _series.Values)
       {
-        buffer.Trim(maxCandlesPerSeries);
+        buffer.Trim(_replayCapacity);
       }
     }
 
@@ -46,7 +61,7 @@ namespace Core.MarketAnalyzer.MarketData
 
       MarketSeriesKey key = new MarketSeriesKey(candle.Symbol, candle.Interval);
       SeriesBuffer buffer = _series.GetOrAdd(key, _ => new SeriesBuffer());
-      buffer.Upsert(candle, MaxCandlesPerSeries);
+      buffer.Upsert(candle, Math.Max(MaxCandlesPerSeries, _replayCapacity));
     }
 
     public void UpsertCandles(IEnumerable<MarketCandle> candles)
@@ -67,7 +82,13 @@ namespace Core.MarketAnalyzer.MarketData
       return GetSnapshot(new MarketSeriesKey(symbol, interval), asOfUtc, staleAfter);
     }
 
-    public MarketDataSeriesSnapshot GetSnapshot(MarketSeriesKey key, DateTimeOffset asOfUtc, TimeSpan? staleAfter = null)
+    public MarketDataSeriesSnapshot GetSnapshot(MarketSeriesKey key, DateTimeOffset asOfUtc, TimeSpan? staleAfter = null) =>
+      Snapshot(key, asOfUtc, staleAfter, false);
+
+    internal MarketDataSeriesSnapshot GetReplaySnapshot(string symbol, TimeSpan interval, DateTimeOffset asOfUtc) =>
+      Snapshot(new MarketSeriesKey(symbol, interval), asOfUtc, null, true);
+
+    private MarketDataSeriesSnapshot Snapshot(MarketSeriesKey key, DateTimeOffset asOfUtc, TimeSpan? staleAfter, bool replay)
     {
       TimeSpan effectiveStaleAfter = staleAfter ?? key.Interval + key.Interval;
       if (effectiveStaleAfter <= TimeSpan.Zero)
@@ -79,6 +100,8 @@ namespace Core.MarketAnalyzer.MarketData
         ? buffer.GetCandles()
         : Array.Empty<MarketCandle>();
 
+      // Longer bootstrap windows must not change live ATR seeds or other metrics.
+      if (!replay && candles.Length > MaxCandlesPerSeries) candles = candles[^MaxCandlesPerSeries..];
       return new MarketDataSeriesSnapshot(key, candles, asOfUtc, effectiveStaleAfter);
     }
 
@@ -122,6 +145,7 @@ namespace Core.MarketAnalyzer.MarketData
     public void Clear()
     {
       _series.Clear();
+      _replayRequests.Clear();
     }
 
     internal static void ValidateCandle(MarketCandle candle)
