@@ -44,7 +44,7 @@ internal static partial class Program
       foreach (var kv in live)
       {
         Assert(kv.Value.IsValid, "valid reference " + kv.Key);
-        Near(cold[kv.Key], kv.Value.Value.Value, "cold start matches uninterrupted " + kv.Key);
+        Near(cold[kv.Key], kv.Value.Value ?? throw new InvalidOperationException("Missing reference"), "cold start matches uninterrupted " + kv.Key);
       }
       Near(cold[BreadthHighAgeMinutes], 10, "earlier event preserved");
       Near(cold[BreadthLowAgeMinutes], 0, "no future close");

@@ -108,22 +108,25 @@ namespace Core.MarketAnalyzer.MarketData
             var missing = new Stack<Point>();
             int index = tail.Count - 1;
             long at = close;
+            int direction = 0;
+            bool runKnown = false;
             while (at > (anchor?.Close ?? 0))
             {
               double? level = index >= 0 && tail[index].Close == at ? tail[index--].Level : replay?.Read(at);
               if (!level.HasValue) break;
+              if (missing.Count > 0)
+              {
+                int movement = Math.Sign(missing.Peek().Level - level.Value);
+                if (missing.Count == 1) direction = movement;
+                if (movement == 0 || movement != direction) runKnown = true;
+              }
               missing.Push(new Point(at, level.Value));
               at -= step;
+              if (runKnown && missing.Count >= 3) break;
             }
             Motion next = anchor;
-            bool unresolved = replay != null && at != anchor?.Close;
-            foreach (var point in missing)
-            {
-              var previous = next;
-              next = Advance(previous, point.Close, point.Level);
-              if (next.Acceleration.HasValue && (next.Run == 0 || Math.Abs(next.Run) <= Math.Abs(previous.Run) ||
-                  Math.Sign(next.Run) != Math.Sign(previous.Run))) unresolved = false;
-            }
+            bool unresolved = replay != null && (!runKnown || missing.Count < 3) && at != anchor?.Close;
+            foreach (var point in missing) next = Advance(next, point.Close, point.Level);
             if (unresolved)
             {
               if (!next.Acceleration.HasValue) replay.RequestHistory(BreadthAcceleration);
@@ -314,8 +317,10 @@ namespace Core.MarketAnalyzer.MarketData
           {
             if (bridge.Count + 1 < required)
             {
-              if (!known.ContainsKey(close)) pending.Add(new Point(close, value));
-              if (pending.Count > required) pending.RemoveAt(0);
+              foreach (var point in bridge) known.TryAdd(point.Close, point.Level);
+              known.TryAdd(close, value);
+              pending = known.OrderBy(pair => pair.Key).TakeLast(required)
+                .Select(pair => new Point(pair.Key, pair.Value)).ToList();
               Save(path, series with { Pending = pending });
               return Warming(bridge.Count + 1);
             }
