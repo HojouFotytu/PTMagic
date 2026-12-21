@@ -4,6 +4,7 @@ using Core.Helper;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
+using Core.ProfitTrailer;
 using Monitor.Configuration;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -117,6 +118,65 @@ internal static class Program
           " 2.6.3 RAID SUMMARY #4 ");
         Require(Core.Main.PTMagic.FormatRaidSummaryTitle("A", 123).Contains("RAID SUMMARY #123"));
       });
+      Check("TEMPLATE switches persist explicit false, independent DEFAULT and a return to inheritance", () =>
+      {
+        WithFile((directory, source) =>
+        {
+          const string fallback = "MarketAnalyzer_GlobalSetting_Default|UseTemplate";
+          string path = Path.Combine(directory, "settings.analyzer.json");
+          string original = File.ReadAllText(path);
+          var form = Form(source);
+          form["AnalyzerSettings_UseTemplate"] = new[] { "false", "on" };
+          Set(form, Global + "UseTemplate", "false");
+          Set(form, fallback, "true");
+          bool rejected = false;
+          try { AnalyzerSettingsStore.Save(directory, form); }
+          catch (InvalidOperationException error) { rejected = error.Message.Contains("TEMPLATE"); }
+          Require(rejected && File.ReadAllText(path) == original);
+          PresetTemplate.Save(directory, "PAIRS.properties", "SHARED = 3");
+          AnalyzerSettingsStore.Save(directory, form);
+          var after = JsonConvert.DeserializeObject<AnalyzerSettingsWrapper>(File.ReadAllText(path)).AnalyzerSettings;
+          Require(after.UseTemplate && after.GlobalSettings[0].UseTemplate == false && after.GlobalSettings[1].UseTemplate == true);
+          var next = Form(after);
+          Set(next, "AnalyzerSettings_UseTemplate", "false");
+          Set(next, Global + "UseTemplate", "true");
+          Set(next, fallback, "inherit");
+          AnalyzerSettingsStore.Save(directory, next);
+          var reloaded = JsonConvert.DeserializeObject<AnalyzerSettingsWrapper>(File.ReadAllText(path)).AnalyzerSettings;
+          Require(!reloaded.UseTemplate && reloaded.GlobalSettings[0].UseTemplate == true && reloaded.GlobalSettings[1].UseTemplate == null);
+          Equal(reloaded, AnalyzerSettingsForm.Apply(reloaded, Form(reloaded)));
+        });
+      });
+      Check("TEMPLATE editor uses fixed filenames, preserves valid content and shows each property's source", () =>
+      {
+        WithFile((directory, source) =>
+        {
+          var fallback = source.GlobalSettings[1];
+          string folder = Path.Combine(directory, Constants.PTMagicPathPresets, "Default");
+          Directory.CreateDirectory(folder);
+          foreach (string file in PresetTemplate.FileNames)
+            File.WriteAllText(Path.Combine(folder, file), file == "PAIRS.properties" ? "LOCAL = 6" : "# blank");
+          fallback.PairsProperties["File"] = "PAIRS.properties";
+          fallback.DCAProperties["File"] = "DCA.properties";
+          fallback.IndicatorsProperties["File"] = "INDICATORS.properties";
+          const string text = "SHARED = 1\nlocal = 2\nNUMBER = 3";
+          PresetTemplate.Save(directory, "PAIRS.properties", text);
+          foreach (var request in new[] { ("../PAIRS.properties", "x = 1"), ("other.properties", "x = 1"),
+            ("PAIRS.properties", "malformed"), ("PAIRS.properties", "X = 1\nx = 2") })
+          {
+            bool rejected = false;
+            try { PresetTemplate.Save(directory, request.Item1, request.Item2); }
+            catch (InvalidOperationException) { rejected = true; }
+            Require(rejected);
+          }
+          var path = PresetTemplate.FindFiles(directory).Single().Value;
+          Require(File.ReadAllText(path) == text);
+          var preview = Monitor.Pages.PresetFilesModel.Describe(directory, PresetTemplate.Load(directory), source.GlobalSettings[0], fallback).Single();
+          Require(preview.Group == "PAIRS" && preview.Inherited.Single() == "SHARED" &&
+            preview.Overridden.Single() == "local" && preview.Adjusted.Single() == "NUMBER");
+        });
+      });
+      Check("invalid TEMPLATE switch is rejected", () => Reject(form => Set(form, Global + "UseTemplate", "override")));
       Check("Global description persists, clears and survives no-edit saves", () =>
       {
         var original = Baseline(); var form = Form(original);
@@ -427,6 +487,7 @@ internal static class Program
     Set(form, "AnalyzerSettingsFormVersion", AnalyzerSettingsForm.Version);
     Set(form, "AnalyzerSettingsRevision", AnalyzerSettingsForm.Revision(source));
     Set(form, "AnalyzerSettingsReady", "true");
+    Fields(form, source, "AnalyzerSettings_", "UseTemplate");
     Fields(form, source.MarketAnalyzer, "MarketAnalyzer_", "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency", "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes");
     Set(form, "MarketAnalyzer_IncludedUnderlyingTypes", String.Join(", ", source.MarketAnalyzer.IncludedUnderlyingTypes));
     foreach (var trend in source.MarketAnalyzer.MarketTrends)
@@ -435,6 +496,7 @@ internal static class Program
     {
       string identity = Identity(setting.SettingName); string parent = "MarketAnalyzer_GlobalSetting_" + identity + "|";
       Fields(form, setting, parent, "SettingName", "Description");
+      Set(form, parent + "UseTemplate", setting.UseTemplate?.ToString().ToLowerInvariant() ?? "inherit");
       if (!setting.SettingName.StartsWith("Default", StringComparison.OrdinalIgnoreCase))
       {
         Fields(form, setting, parent, "TriggerConnection");

@@ -37,6 +37,7 @@ namespace Monitor.Pages
         var updated = AnalyzerSettingsStore.Save(PTMagicBasePath,
           HttpContext.Request.Form.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal));
 
+        requestConfiguration.AnalyzerSettings.UseTemplate = updated.UseTemplate;
         requestConfiguration.AnalyzerSettings.MarketAnalyzer = updated.MarketAnalyzer;
         requestConfiguration.AnalyzerSettings.GlobalSettings = updated.GlobalSettings;
         requestConfiguration.AnalyzerSettings.SingleMarketSettings = updated.SingleMarketSettings;

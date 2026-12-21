@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
 using Engine = Core.Main.PTMagic;
 
-internal static class Program
+internal static partial class Program
 {
   private static readonly LogHelper Log = new LogHelper(NullLogger<LogHelper>.Instance);
   private static int _passed;
@@ -420,6 +420,7 @@ internal static class Program
         foreach (string quote in InvalidMainMarkets)
           ExpectPairsMarketError(() => SettingsHandler.GetMainMarket(fixture.Configuration, new List<string> { "market = " + quote }, Log));
       });
+      CheckTemplates();
       Check("null PAIRS DCA and INDICATORS groups inherit all default preset assignments", () =>
       {
         using var fixture = new Fixture();

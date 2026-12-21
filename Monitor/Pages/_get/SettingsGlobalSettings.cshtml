@@ -41,6 +41,18 @@
           </div>
         </div>
 
+        <div class="form-group row">
+          <label class="col-md-4 col-form-label" for="GlobalUseTemplate_@(Model.SettingName)">Use Template</label>
+          <div class="col-md-8">
+            <select class="form-control" id="GlobalUseTemplate_@(Model.SettingName)" name="MarketAnalyzer_GlobalSetting_@(Model.SettingName)|UseTemplate">
+              <option value="inherit" selected="@(!Model.GlobalSetting.UseTemplate.HasValue)">Inherit from Analyzer</option>
+              <option value="true" selected="@(Model.GlobalSetting.UseTemplate == true)">On</option>
+              <option value="false" selected="@(Model.GlobalSetting.UseTemplate == false)">Off</option>
+            </select>
+            <small>This choice applies to this Global even when it uses files from DEFAULT.</small>
+          </div>
+        </div>
+
         @if (!Model.IsDefaultSetting) {
           <div class="form-group row">
             <label class="col-md-4 col-form-label">Trigger Connection <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Use AND, OR or unique tags with Boolean expressions and nested votes such as AtLeast(2, A, B, C), AtMost or Exactly."></i></label>

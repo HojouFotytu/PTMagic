@@ -49,6 +49,10 @@ namespace Core.Main
     private bool _singleMarketSettingChanged = false;
     private List<KeyValuePair<string, string>> _lastActiveSingleMarketSettings = null;
     private bool _enforceSettingsReapply = false;
+    private Lazy<PresetTemplate> _raidTemplate;
+    private PresetTemplate _lastTemplate;
+    private int _templateEdit;
+
     private DateTime _lastRuntime = Constants.confMinDate;
     private DateTime _lastSettingsChange = Constants.confMinDate;
     private DateTime _lastSettingFileCheck = Constants.confMinDate;
@@ -652,6 +656,9 @@ namespace Core.Main
 
       // Start the _preset folder file watcher.
       SettingsFiles.PresetFileWatcher.Changed += PresetFileWatcher_OnChanged;
+      SettingsFiles.PresetFileWatcher.Created += PresetFileWatcher_OnChanged;
+      SettingsFiles.PresetFileWatcher.Deleted += PresetFileWatcher_OnChanged;
+      SettingsFiles.PresetFileWatcher.Renamed += PresetFileWatcher_OnChanged;
       SettingsFiles.PresetFileWatcher.EnableRaisingEvents = true;
 
       // Force settings refresh first time
@@ -670,8 +677,26 @@ namespace Core.Main
     }
 
     // File watcher event handlers
-    private void PresetFileWatcher_OnChanged(object source, FileSystemEventArgs e)
+    private async void PresetFileWatcher_OnChanged(object source, FileSystemEventArgs e)
     {
+      // Editors may write in place or rename a temporary file. Coalesce a burst
+      // and let the normal delivery comparison ignore comment-only edits.
+      string templatePath = Path.Combine(Directory.GetCurrentDirectory(), Constants.PTMagicPathPresets, PresetTemplate.Folder);
+      bool Shared(string path) => String.Equals(Path.GetDirectoryName(path), templatePath, StringComparison.OrdinalIgnoreCase);
+      string oldPath = (e as RenamedEventArgs)?.OldFullPath;
+      if (Shared(e.FullPath) || (oldPath != null && Shared(oldPath)))
+      {
+        if ((!PresetTemplate.IsFile(Path.GetFileName(e.FullPath)) && !PresetTemplate.IsFile(Path.GetFileName(oldPath))) ||
+            !PresetTemplate.InUse(PTMagicConfiguration.AnalyzerSettings)) return;
+        int edit = Interlocked.Increment(ref _templateEdit);
+        await Task.Delay(250).ConfigureAwait(false);
+        if (edit != Volatile.Read(ref _templateEdit) || State != Constants.PTMagicBotState_Idle) return;
+        Log.DoLogInfo("TEMPLATE changed. Rechecking shared preset properties.");
+        PTMagicIntervalTimer_Elapsed(source, null);
+        return;
+      }
+      if (e.ChangeType != WatcherChangeTypes.Changed) return;
+
       // Disable the file watcher whilst we deal with the event
       SettingsFiles.PresetFileWatcher.EnableRaisingEvents = false;
 
@@ -746,6 +771,16 @@ namespace Core.Main
       {
         this.Log.DoLogError("Analyzer startup blocked by invalid configuration; no raids will run until corrected.");
         return false;
+      }
+
+      if (PresetTemplate.InUse(PTMagicConfiguration.AnalyzerSettings))
+      {
+        try { PresetTemplate.Load(Directory.GetCurrentDirectory()); }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is InvalidOperationException)
+        {
+          Log.DoLogError("Cannot load shared preset files. " + error.Message);
+          return false;
+        }
       }
 
       //Import Initial ProfitTrailer Information(Deactivated for now)
@@ -1024,6 +1059,9 @@ namespace Core.Main
             {
               // Validate settings
               this.ValidateSettings();
+              // Bootstrap, a Global switch and a late FAILSAFE must use the same shared values.
+              if (!PresetTemplate.InUse(PTMagicConfiguration.AnalyzerSettings)) _lastTemplate = null;
+              _raidTemplate = new Lazy<PresetTemplate>(() => PresetTemplate.Load(Directory.GetCurrentDirectory(), _lastTemplate));
               this.EnsureDeliveryContext();
               _raidPriorSetting = this.ActiveSetting;
               _raidPriorSettingsChange = this.LastSettingsChange;
@@ -1497,6 +1535,12 @@ namespace Core.Main
           this.Log.DoLogWarn("Your bot is out of date! The most recent version of PTMagic is " + this.LatestVersion);
         }
       }
+    }
+
+    internal PresetTemplate GetTemplate(GlobalSetting setting)
+    {
+      if (!setting.UsesTemplate(PTMagicConfiguration.AnalyzerSettings)) return null;
+      return _raidTemplate?.Value ?? PresetTemplate.Load(Directory.GetCurrentDirectory());
     }
 
     // Get current PT properties
@@ -3084,6 +3128,8 @@ namespace Core.Main
         _normalDecisionCommittedThisRaid = true;
         _firstSuccessfulRaidPending = false;
         _lastEffectivePayload = desired;
+        if (_raidTemplate?.IsValueCreated == true && ActiveSetting.UsesTemplate(PTMagicConfiguration.AnalyzerSettings))
+          _lastTemplate = _raidTemplate.Value;
         bool switched = !String.Equals(_raidPriorSetting?.SettingName, this.ActiveSettingName, StringComparison.OrdinalIgnoreCase);
         if (switched || this.GlobalSettingWritten) this.LastSettingsChange = DateTime.UtcNow;
         if (switched) this.LastRuntimeSummary.LastGlobalSettingSwitch = this.LastRuntime;
@@ -3772,6 +3818,7 @@ namespace Core.Main
       this.GlobalSettingWritten = false;
       this.SingleMarketSettingChanged = false;
       this.EnforceSettingsReapply = false;
+      _raidTemplate = null;
 
       this.PairsLines = null;
       this.DCALines = null;

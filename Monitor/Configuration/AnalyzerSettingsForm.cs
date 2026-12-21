@@ -37,6 +37,7 @@ namespace Monitor.Configuration
         throw new InvalidOperationException("Analyzer settings changed after this page was loaded. Reload the page before saving your changes.");
 
       AnalyzerSettings updated = Clone(original);
+      SetFields(updated, form, "AnalyzerSettings_", new[] { "UseTemplate" });
       SetFields(updated.MarketAnalyzer, form, "MarketAnalyzer_", new[]
       {
         "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency",
@@ -73,6 +74,14 @@ namespace Monitor.Configuration
         GlobalSetting setting = Existing(original.GlobalSettings, token, item => item.SettingName, () => new GlobalSetting());
         string prefix = "MarketAnalyzer_GlobalSetting_" + token + "|";
         SetFields(setting, form, prefix, new[] { "SettingName", "Description", "TriggerConnection" });
+        if (form.ContainsKey(prefix + "UseTemplate"))
+          setting.UseTemplate = Read(form, prefix + "UseTemplate") switch
+          {
+            "inherit" => null,
+            "true" => true,
+            "false" => false,
+            _ => throw new InvalidOperationException("Select Inherit, On or Off for Use Template.")
+          };
         if (form.ContainsKey(prefix + "TriggersRendered"))
           setting.Triggers = ReadTriggers(setting.Triggers, form, prefix, false);
         setting.PairsProperties = ReadProperties(setting.PairsProperties, form, prefix, "Pairs");

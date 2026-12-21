@@ -123,6 +123,15 @@
         <h4 class="m-t-0 header-title">Market Analyzer</h4>
 
         <div class="form-group row">
+          <label for="AnalyzerSettings_UseTemplate" class="col-md-4 col-form-label">Use Template</label>
+          <div class="col-md-8">
+            <input type="hidden" name="AnalyzerSettings_UseTemplate" value="false" />
+            <input id="AnalyzerSettings_UseTemplate" type="checkbox" name="AnalyzerSettings_UseTemplate" checked="@(Model.PTMagicConfiguration.AnalyzerSettings.UseTemplate)" data-plugin="switchery" data-color="#81c868" data-size="small" />
+            <small class="d-block">Use shared properties from _presets/TEMPLATE for all Globals, including DEFAULT. Each Global can override this switch. A value in the selected preset takes precedence over the shared value. Edit the shared files in Preset Files.</small>
+          </div>
+        </div>
+
+        <div class="form-group row">
           <label for="MarketAnalyzer_DescriptiveName" class="col-md-4 col-form-label">Descriptive Name <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Optional analyzer version label. Example: 2.6.3 RAID SUMMARY #4. Blank retains RAID SUMMARY #N."></i></label>
           <div class="col-md-8">
             <input id="MarketAnalyzer_DescriptiveName" type="text" class="form-control" name="MarketAnalyzer_DescriptiveName" value="@Model.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.DescriptiveName" placeholder="Example: 2.6.3" />

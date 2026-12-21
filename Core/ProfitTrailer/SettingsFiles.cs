@@ -21,7 +21,7 @@ namespace Core.ProfitTrailer
           _presetFileWatcher = new FileSystemWatcher()
           {
             Path = Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathPresets,
-            NotifyFilter = NotifyFilters.LastWrite,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName,
             Filter = "",
             IncludeSubdirectories = true
           };
@@ -72,16 +72,22 @@ namespace Core.ProfitTrailer
 
     public static List<string> GetPresetFileLinesAsList(string baseFolderPath, string settingName, string fileName, PTMagicConfiguration systemConfiguration)
     {
-      fileName = fileName.Replace(".PROPERTIES", ".properties");
-      string settingPropertiesPath = baseFolderPath + Constants.PTMagicPathPresets + Path.DirectorySeparatorChar + settingName + Path.DirectorySeparatorChar + fileName;
+      string path = GetPresetPath(baseFolderPath, settingName, fileName);
+      return File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
+    }
 
-      List<string> result = new List<string>();
-      if (File.Exists(settingPropertiesPath))
+    public static string GetPresetPath(string baseFolderPath, string settingName, string fileName)
+    {
+      string directory = Path.Combine(baseFolderPath, Constants.PTMagicPathPresets);
+      string path = directory + Path.DirectorySeparatorChar + settingName + Path.DirectorySeparatorChar +
+        fileName.Replace(".PROPERTIES", ".properties");
+      // The packaged Default files use .PROPERTIES. A configured .properties file still wins.
+      if (!File.Exists(path) && path.EndsWith(".properties", StringComparison.Ordinal))
       {
-        result = File.ReadAllLines(settingPropertiesPath).ToList();
+        string upper = Path.ChangeExtension(path, ".PROPERTIES");
+        if (File.Exists(upper)) return upper;
       }
-
-      return result;
+      return path;
     }
 
     public static bool CheckPresets(PTMagicConfiguration systemConfiguration, LogHelper log, bool forceCheck)
@@ -93,6 +99,8 @@ namespace Core.ProfitTrailer
         string[] presetFilePaths = Directory.GetFiles(Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathPresets, "*.*", SearchOption.AllDirectories);
         foreach (string presetFilePath in presetFilePaths)
         {
+          // TEMPLATE is read on each participating raid and compared in the final payload.
+          if (Path.GetFileName(Path.GetDirectoryName(presetFilePath)) == PresetTemplate.Folder) continue;
           if (presetFilePath.IndexOf(".properties", StringComparison.InvariantCultureIgnoreCase) > -1)
           {
             FileInfo presetFile = new FileInfo(presetFilePath);
@@ -120,7 +128,7 @@ namespace Core.ProfitTrailer
               setting.PairsProperties["File"] = SystemHelper.PropertyToString(setting.PairsProperties["File"]).Replace(".PROPERTIES", ".properties");
 
               // Check preset PAIRS.PROPERTIES for header lines
-              string settingPairsPropertiesPath = Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathPresets + Path.DirectorySeparatorChar + setting.SettingName + Path.DirectorySeparatorChar + setting.PairsProperties["File"];
+              string settingPairsPropertiesPath = GetPresetPath(Directory.GetCurrentDirectory(), setting.SettingName, setting.PairsProperties["File"].ToString());
               string headerPairsSetting = SettingsFiles.GetActiveSettingFromFile(settingPairsPropertiesPath, systemConfiguration, log);
               if (headerPairsSetting.Equals(""))
               {
@@ -144,7 +152,7 @@ namespace Core.ProfitTrailer
               setting.DCAProperties["File"] = SystemHelper.PropertyToString(setting.DCAProperties["File"]).Replace(".PROPERTIES", ".properties");
 
               // Check preset DCA.PROPERTIES for header lines
-              string settingDCAPropertiesPath = Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathPresets + Path.DirectorySeparatorChar + setting.SettingName + Path.DirectorySeparatorChar + setting.DCAProperties["File"];
+              string settingDCAPropertiesPath = GetPresetPath(Directory.GetCurrentDirectory(), setting.SettingName, setting.DCAProperties["File"].ToString());
               string headerDCASetting = SettingsFiles.GetActiveSettingFromFile(settingDCAPropertiesPath, systemConfiguration, log);
               if (headerDCASetting.Equals(""))
               {
@@ -167,7 +175,7 @@ namespace Core.ProfitTrailer
               setting.IndicatorsProperties["File"] = SystemHelper.PropertyToString(setting.IndicatorsProperties["File"]).Replace(".PROPERTIES", ".properties");
 
               // Check preset INDICATORS.PROPERTIES for header lines
-              string settingIndicatorsPropertiesPath = Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathPresets + Path.DirectorySeparatorChar + setting.SettingName + Path.DirectorySeparatorChar + setting.IndicatorsProperties["File"];
+              string settingIndicatorsPropertiesPath = GetPresetPath(Directory.GetCurrentDirectory(), setting.SettingName, setting.IndicatorsProperties["File"].ToString());
               string headerIndicatorsSetting = SettingsFiles.GetActiveSettingFromFile(settingIndicatorsPropertiesPath, systemConfiguration, log);
               if (headerIndicatorsSetting.Equals(""))
               {

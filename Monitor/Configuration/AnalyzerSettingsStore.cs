@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Core.Main.DataObjects.PTMagicData;
+using Core.ProfitTrailer;
 using Newtonsoft.Json;
 
 namespace Monitor.Configuration
@@ -20,6 +21,7 @@ namespace Monitor.Configuration
         var current = JsonConvert.DeserializeObject<AnalyzerSettingsWrapper>(before)?.AnalyzerSettings;
         if (current == null) throw new InvalidOperationException("The analyzer settings file is empty or invalid.");
         AnalyzerSettings updated = AnalyzerSettingsForm.Apply(current, form);
+        if (PresetTemplate.InUse(updated)) PresetTemplate.Load(basePath);
         var settings = new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore };
         string json = JsonConvert.SerializeObject(new AnalyzerSettingsWrapper { AnalyzerSettings = updated }, Formatting.Indented, settings);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

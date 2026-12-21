@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Core.Main;
+using Core.ProfitTrailer;
 using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer;
 using Microsoft.AspNetCore.Mvc;
@@ -25,22 +26,32 @@ namespace Monitor.Pages {
 
     }
 
-    public ActionResult OnPost() {
+    public async Task<ActionResult> OnPostAsync() {
       base.Init();
 
       Response.StatusCode = (int)HttpStatusCode.InternalServerError;
       JsonResult result = new JsonResult("Error saving preset file.");
 
-      MemoryStream stream = new MemoryStream();
-      Request.Body.CopyTo(stream);
-      stream.Position = 0;
-      using (StreamReader reader = new StreamReader(stream)) {
-        string requestBody = reader.ReadToEnd();
+      using (StreamReader reader = new StreamReader(Request.Body, leaveOpen: true)) {
+        string requestBody = await reader.ReadToEndAsync();
         if (requestBody.Length > 0) {
           SavePresetFileForm spff = JsonConvert.DeserializeObject<SavePresetFileForm>(requestBody);
           if (spff != null) {
-            spff.FileName = spff.FileName.Replace(".PROPERTIES", ".properties");
-            string settingPropertiesPath = PTMagicBasePath + Constants.PTMagicPathPresets + Path.DirectorySeparatorChar + spff.SettingName + Path.DirectorySeparatorChar + spff.FileName;
+            if (String.Equals(spff.SettingName, PresetTemplate.Folder, StringComparison.OrdinalIgnoreCase))
+            {
+              try
+              {
+                PresetTemplate.Save(PTMagicBasePath, spff.FileName, spff.FileContent);
+                Response.StatusCode = (int)HttpStatusCode.OK;
+                return new JsonResult("Saved TEMPLATE/" + spff.FileName);
+              }
+              catch (InvalidOperationException error)
+              {
+                Response.StatusCode = (int)HttpStatusCode.BadRequest;
+                return new JsonResult(error.Message);
+              }
+            }
+            string settingPropertiesPath = SettingsFiles.GetPresetPath(PTMagicBasePath, spff.SettingName, spff.FileName);
             if (System.IO.File.Exists(settingPropertiesPath)) {
               try {
                 System.IO.File.WriteAllText(settingPropertiesPath, spff.FileContent);

@@ -119,6 +119,7 @@ namespace Core.Main.DataObjects.PTMagicData
 
   public class AnalyzerSettings
   {
+    public bool UseTemplate { get; set; }
     public MarketAnalyzer MarketAnalyzer { get; set; }
     public List<GlobalSetting> GlobalSettings { get; set; }
     public List<SingleMarketSetting> SingleMarketSettings { get; set; }
@@ -223,6 +224,9 @@ namespace Core.Main.DataObjects.PTMagicData
   public class GlobalSetting
   {
     public string SettingName { get; set; }
+    public bool? UseTemplate { get; set; }
+    public bool UsesTemplate(AnalyzerSettings analyzer) => UseTemplate ?? analyzer.UseTemplate;
+
     [DefaultValue("")]
     public string Description { get; set; } = "";
     public string TriggerConnection { get; set; } = "AND";

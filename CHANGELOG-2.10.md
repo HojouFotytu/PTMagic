@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Shared preset files.** Set `AnalyzerSettings.UseTemplate` to share PAIRS, DCA and INDICATORS from `_presets/TEMPLATE`. Each Global, including DEFAULT, can inherit the switch or turn it on or off independently. Preset values override shared keys before Analyzer adjustments and SMS. Monitor can edit the shared files and show which keys each preset overrides. The switch defaults to off. See [shared presets](_Development/ARCHITECTURE.md#shared-presets).
+
 - **Earlier highs and lows.** Upgrades now search older closed candles even when a full comparison is already saved. The raid log reports recovered ages or the blocked historical input. A rally at its high has no pullback leaders yet. A missing event stays unavailable to triggers.
 
 - **Metric recovery.** PTMagic reconstructs missing uncapped breadth and volume observations from closed candles, preserves compatible history across settings changes and requests missing older ranges after a warm refresh. Ranked groups still need observed turnover rankings. Keep both the normalized candle cache and the breadth history on upgrade.

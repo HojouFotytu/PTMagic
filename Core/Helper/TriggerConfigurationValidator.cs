@@ -55,6 +55,8 @@ namespace Core.Helper
         foreach (GlobalSetting setting in settings.GlobalSettings)
         {
           if (!CheckSettingName(setting?.SettingName, "GlobalSetting", names, errors)) continue;
+          if (String.Equals(setting.SettingName.Trim(), "TEMPLATE", StringComparison.OrdinalIgnoreCase))
+            errors.Add("TEMPLATE is reserved for shared preset files. Use UseTemplate on a Global instead.");
           string context = "GlobalSetting '" + setting.SettingName + "'";
           if (setting.Triggers == null)
           {

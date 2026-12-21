@@ -25,8 +25,17 @@ namespace Monitor.Pages {
       SettingName = GetStringParameter("gs", "");
 
       if (!FileName.Equals("") && !SettingName.Equals("")) {
-        List<string> presetFileLines = SettingsFiles.GetPresetFileLinesAsList(PTMagicBasePath, SettingName, FileName, PTMagicConfiguration);
-        FileContent = SystemHelper.ConvertListToTokenString(presetFileLines, Environment.NewLine, false);
+        if (SettingName.Equals(PresetTemplate.Folder, StringComparison.OrdinalIgnoreCase))
+        {
+          if (!PresetTemplate.IsFile(FileName)) throw new InvalidOperationException("Unknown TEMPLATE file.");
+          if (PresetTemplate.FindFiles(PTMagicBasePath).TryGetValue(FileName, out var path))
+            FileContent = System.IO.File.ReadAllText(path);
+        }
+        else
+        {
+          List<string> presetFileLines = SettingsFiles.GetPresetFileLinesAsList(PTMagicBasePath, SettingName, FileName, PTMagicConfiguration);
+          FileContent = SystemHelper.ConvertListToTokenString(presetFileLines, Environment.NewLine, false);
+        }
       }
     }
   }

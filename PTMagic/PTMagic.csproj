@@ -19,6 +19,7 @@
     <None Include="Start PTMagic.cmd" CopyToOutputDirectory="Always" />
     <None Include="Start PTMagic Monitor.cmd" CopyToOutputDirectory="Always" />
     <Content Include="_presets\**" CopyToOutputDirectory="Always" />
+    <Content Update="_presets\TEMPLATE\**" CopyToOutputDirectory="PreserveNewest" />
     
   </ItemGroup>
 

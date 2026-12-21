@@ -10,6 +10,10 @@
 
 {
   "AnalyzerSettings": {
+    // Optional shared PAIRS, DCA and INDICATORS properties in _presets/TEMPLATE.
+    // Supply at least one file when enabled. Each preset wins on matching keys.
+    // A Global can set UseTemplate to true or false. Omit it to inherit this switch.
+    "UseTemplate": false,
     "MarketAnalyzer": {
       "StoreDataMaxHours": 48, // Number of hours to store market data
       "IntervalMinutes": 2, // Interval in minutes for PTMagic to check market trends and triggers
@@ -85,6 +89,7 @@
 	    // -----------------------------
       {
         "SettingName": "EndOfTheWorld", // ANY UNIQUE name of your setting
+        // "UseTemplate": true,  // Optional override for this Global only.
         "TriggerConnection": "AND", // Define if triggers will be connected by AND or OR.  
                                     //If you give each trigger a Tag, then you can use more robust boolean logic, such as: (A && B) || (B && C)
         "Triggers": [ // Your triggers for this setting.  You can use any of your defined trends from above
@@ -274,6 +279,7 @@
       // -----------------------------
       {
         "SettingName": "Default",
+        // "UseTemplate": true,  // Optional override for this Global only.
         "PairsProperties": {
           "File": "PAIRS.properties"
         },

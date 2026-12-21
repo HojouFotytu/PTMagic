@@ -7,7 +7,6 @@ using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Net.Http;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Core.Main;
 using Core.Helper;
@@ -20,12 +19,6 @@ namespace Core.ProfitTrailer
   public static class SettingsHandler
   {
     #region "Private methods"
-
-    private static bool IsPropertyLine(string line)
-    {
-      Regex lineRegex = new Regex(@"^[^#][^=]+=.*$");
-      return lineRegex.IsMatch(line);
-    }
 
     private static string GetPropertyValue(List<string> propertyLines, string propertyName)
     {
@@ -254,25 +247,11 @@ namespace Core.ProfitTrailer
 
     public static Dictionary<string, string> GetPropertiesAsDictionary(List<string> propertyLines)
     {
-      Dictionary<string, string> result = new Dictionary<string, string>();
-
+      var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
       foreach (string line in propertyLines)
       {
-        if (!line.StartsWith("#", StringComparison.InvariantCultureIgnoreCase))
-        {
-          string[] lineContentArray = line.Split("=");
-          if (lineContentArray.Length == 2)
-          {
-            if (!result.ContainsKey(lineContentArray[0].Trim()))
-            {
-              result.Add(lineContentArray[0].Trim(), lineContentArray[1].Trim());
-            }
-            else
-            {
-              result[lineContentArray[0].Trim()] = lineContentArray[1].Trim();
-            }
-          }
-        }
+        string key = PresetTemplate.Key(line);
+        if (key != null) result[key] = line.Substring(line.IndexOf('=') + 1).Trim();
       }
 
       return result;
@@ -296,86 +275,90 @@ namespace Core.ProfitTrailer
 
     public static void CompileProperties(PTMagic ptmagicInstance, GlobalSetting setting, DateTime settingTimestamp)
     {
-      SettingsHandler.BuildPropertyLines("Pairs", ptmagicInstance, setting, settingTimestamp);
-      SettingsHandler.BuildPropertyLines("DCA", ptmagicInstance, setting, settingTimestamp);
-      SettingsHandler.BuildPropertyLines("Indicators", ptmagicInstance, setting, settingTimestamp);
+      var template = ptmagicInstance.GetTemplate(setting);
+      // Publish the three groups together, only after the last source has validated.
+      var pairs = CompileGroup("Pairs", ptmagicInstance, setting, settingTimestamp, template);
+      var dca = CompileGroup("DCA", ptmagicInstance, setting, settingTimestamp, template);
+      var indicators = CompileGroup("Indicators", ptmagicInstance, setting, settingTimestamp, template);
+      if (template != null || PresetTemplate.InUse(ptmagicInstance.PTMagicConfiguration.AnalyzerSettings))
+        GetMainMarket(ptmagicInstance.PTMagicConfiguration, pairs, ptmagicInstance.Log);
+      ptmagicInstance.PairsLines = pairs;
+      ptmagicInstance.DCALines = dca;
+      ptmagicInstance.IndicatorsLines = indicators;
     }
 
     public static void BuildPropertyLines(string fileType, PTMagic ptmagicInstance, GlobalSetting setting, DateTime settingLastChanged)
     {
+      var lines = CompileGroup(fileType, ptmagicInstance, setting, settingLastChanged, ptmagicInstance.GetTemplate(setting));
+      ptmagicInstance.GetType().GetProperty(fileType + "Lines").SetValue(ptmagicInstance, lines);
+    }
+
+    // Both the Monitor and Core resolve DEFAULT per file. Its UseTemplate switch only
+    // governs DEFAULT itself, never another Global borrowing that file.
+    public static (string Path, Dictionary<string, object> Properties) ResolvePreset(
+      string basePath, string fileType, GlobalSetting setting, GlobalSetting fallback)
+    {
+      Dictionary<string, object> Group(GlobalSetting owner) => fileType.ToUpperInvariant() switch
+      {
+        "PAIRS" => owner?.PairsProperties,
+        "DCA" => owner?.DCAProperties,
+        "INDICATORS" => owner?.IndicatorsProperties,
+        _ => throw new ArgumentException("Unknown preset type " + fileType)
+      };
+      var properties = Group(setting);
+      GlobalSetting source = properties?.ContainsKey("File") == true ? setting : fallback;
+      var files = Group(source);
+      if (files == null || !files.TryGetValue("File", out object name) || String.IsNullOrWhiteSpace(name?.ToString()))
+        throw new InvalidOperationException($"Missing {fileType}Properties.File for '{setting.SettingName}' and its DEFAULT fallback.");
+      return (SettingsFiles.GetPresetPath(basePath, source.SettingName, name.ToString()), properties);
+    }
+
+    private static List<string> CompileGroup(string fileType, PTMagic ptmagicInstance, GlobalSetting setting,
+      DateTime settingLastChanged, PresetTemplate template)
+    {
       bool headerLinesExist = false;
       List<string> result = new List<string>();
-      List<string> fileLines = null;
-
-      Dictionary<string, object> properties = (Dictionary<string, object>)setting.GetType().GetProperty(fileType + "Properties").GetValue(setting, null);
-
-      if (properties == null || !properties.ContainsKey("File"))
+      var fallback = ptmagicInstance.PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Find(
+        item => String.Equals(item.SettingName, ptmagicInstance.DefaultSettingName, StringComparison.OrdinalIgnoreCase));
+      var (path, properties) = ResolvePreset(Directory.GetCurrentDirectory(), fileType, setting, fallback);
+      var fileLines = File.ReadAllLines(path).ToList();
+      if (template != null)
       {
-        GlobalSetting defaultSetting = ptmagicInstance.PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Find(a => a.SettingName.Equals(ptmagicInstance.DefaultSettingName, StringComparison.InvariantCultureIgnoreCase));
-        Dictionary<string, object> defaultProperties = (Dictionary<string, object>)defaultSetting.GetType().GetProperty(fileType + "Properties").GetValue(defaultSetting, null);
-
-        if (defaultProperties != null && defaultProperties.ContainsKey("File"))
-        {
-          fileLines = SettingsFiles.GetPresetFileLinesAsList(defaultSetting.SettingName, defaultProperties["File"].ToString(), ptmagicInstance.PTMagicConfiguration);
-        }
-        else
-        {
-          throw new ApplicationException(string.Format("No 'File' setting found in the '{0}Properties' of the 'Default' setting section in the 'settings.analyzer.json' file; this must be defined!", fileType));
-        }
-      }
-      else
-      {
-        fileLines = SettingsFiles.GetPresetFileLinesAsList(setting.SettingName, properties["File"].ToString(), ptmagicInstance.PTMagicConfiguration);
+        fileLines = template.Merge(fileType, fileLines, path, out _, out var overridden);
+        if (overridden.Count > 0)
+          ptmagicInstance.Log.DoLogDebug($"Global '{setting.SettingName}' overrides TEMPLATE in {fileType}: " +
+            String.Join(", ", overridden));
       }
 
       foreach (string line in fileLines)
       {
-        if (line.IndexOf("PTMagic_ActiveSetting", StringComparison.InvariantCultureIgnoreCase) > -1)
+        if (PresetTemplate.IsMarker(line, "PTMagic_ActiveSetting"))
         {
           result.Add("# PTMagic_ActiveSetting = " + setting.SettingName);
           headerLinesExist = true;
         }
-        else if (line.IndexOf("PTMagic_LastChanged", StringComparison.InvariantCultureIgnoreCase) > -1)
+        else if (PresetTemplate.IsMarker(line, "PTMagic_LastChanged"))
         {
           result.Add("# PTMagic_LastChanged = " + settingLastChanged.ToShortDateString() + " " + settingLastChanged.ToShortTimeString());
         }
-        else if (line.IndexOf("PTMagic_SingleMarketSettings", StringComparison.InvariantCultureIgnoreCase) > -1)
+        else if (PresetTemplate.IsSmsBoundary(line))
         {
           break;
         }
-        else if (IsPropertyLine(line))
-        {
-          if (properties == null)
-          {
-            // A null property group inherits the default preset unchanged.
-            // Retain its actual assignments, including the required market.
-            result.Add(line);
-          }
-          else
-          {
-            bool madeSubstitution = false;
-
-            foreach (string settingProperty in properties.Keys)
-            {
-              if (madeSubstitution)
-              {
-                break;
-              }
-              else
-              {
-                madeSubstitution = SettingsHandler.BuildPropertyLine(result, setting.SettingName, line, properties, settingProperty);
-              }
-            }
-
-            if (!madeSubstitution)
-            {
-              result.Add(line);
-            }
-          }
-        }
         else
         {
-          result.Add(line);
+          bool substituted = false;
+          if (properties != null && PresetTemplate.Key(line) != null)
+          {
+            foreach (string key in properties.Keys)
+            {
+              if (key == "File") continue;
+              if (!BuildPropertyLine(result, setting.SettingName, line, properties, key)) continue;
+              substituted = true;
+              break;
+            }
+          }
+          if (!substituted) result.Add(line);
         }
       }
 
@@ -384,7 +367,7 @@ namespace Core.ProfitTrailer
         WriteHeaderLines(setting.SettingName, settingLastChanged, result);
       }
 
-      ptmagicInstance.GetType().GetProperty(fileType + "Lines").SetValue(ptmagicInstance, result);
+      return result;
     }
 
     public static bool BuildPropertyLine(List<string> result, string settingName, string line, Dictionary<string, object> properties, string settingProperty)
@@ -393,7 +376,7 @@ namespace Core.ProfitTrailer
 
       string propertyKey;
 
-      var lineParts = line.Trim().Split("=");
+      var lineParts = line.Trim().Split('=', 2);
 
       string linePropertyName = lineParts[0].Trim();
       string newValueString = SystemHelper.PropertyToString(properties[settingProperty]);
@@ -406,7 +389,7 @@ namespace Core.ProfitTrailer
         madeSubstitutions = true;
         line = propertyKey + " = " + newValueString;
 
-        string previousLine = result.Last();
+        string previousLine = result.LastOrDefault() ?? "";
         if (previousLine.IndexOf("PTMagic changed line", StringComparison.InvariantCultureIgnoreCase) > -1)
         {
           result.RemoveAt(result.Count - 1);
