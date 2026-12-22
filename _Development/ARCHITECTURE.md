@@ -24,6 +24,29 @@ In **Analyzer Settings**, turn on **Use Template** to enable sharing across the 
 
 An enabled template needs at least one recognized file. A malformed line, duplicate active key within a merged source, ambiguous file name or unreadable source prevents compilation. The last acknowledged delivery stays in effect. If a previously used shared file disappears during operation, restore the file. To intentionally clear a group, leave a comment in it. Keep a valid `MARKET` in the effective PAIRS of every Global, including those that opt out.
 
+## Metric values in PAIRS formulas
+
+To pass a reading to ProfitTrailer, enable the metric in the Exchange MarketTrend's `Metrics` list. Choose an unused PAIRS formula and enter the reference as its entire value in the Global's `PairsProperties`. In Monitor use a direct value. For example, with a trend named `M5` and `MedianATRP` enabled, a Global can use the following two assignments.
+
+```json
+"PairsProperties": {
+  "File": "PAIRS.properties",
+  "DEFAULT_AA_FORMULA": "{M5.MedianATRP}",
+  "DEFAULT_AB_FORMULA": "{M5.MedianATRP.Available}"
+}
+```
+
+Keep the Global's existing `File` selection. The selected PAIRS preset or inherited TEMPLATE must define each target exactly once before the SMS section, for example `DEFAULT_AA_FORMULA = 0`. A missing or duplicate target stops delivery. Leave the references in the Analyzer. The preset files stay unchanged.
+
+For a reading of 0.35655256%, the first formula receives `0.35655256` and the optional second formula receives `1`. PT can use `(FAA)>0.0 && (SZ)>=1.5*(FAA)` when SZ is the asset ATR percentage. The comparison and multiplier belong in PT. PTMagic supplies the current value in the metric's original units, with no percent sign or rounding to a lookup band.
+
+- A Global reads the market. An SMS can also read its matched asset. For example, `"DEFAULT_AC_FORMULA": "{M5.ATRP}"` in an SMS writes `BTC_AC_FORMULA` for BTCUSDT. For metrics with both scopes, such as PriceTrend, an SMS uses the asset. Normal SMS precedence and expiry apply.
+- Missing, invalid, stale and nonfinite observations give `0` for both the value and its optional `.Available` flag. A valid zero gives `0` and `1`. Negative readings keep their sign. The median ATR entry reference requires a positive MedianATRP. Guard the PT condition with the flag whenever zero could otherwise qualify.
+- Trend and metric names are case-insensitive. Core and Monitor validate scope and enabled metrics. Use one whole reference per PAIRS formula. Expressions containing references, offset targets, DCA, INDICATORS and the active held-defense formula are unsupported.
+- Core uses each instance's own analysis and resolves values on every completed raid before comparing the payload with the last acknowledgement. A changed number can trigger delivery under the same Global. An unchanged payload follows normal delivery rules. A stalled raid or failed transfer can leave earlier numbers in PT. Check delivery status separately from metric availability.
+
+Upgrade Core and Monitor before adding references. Older builds cannot substitute these values.
+
 ## Trigger voting
 
 Globals and SMS use `TriggerConnection`. Persistent SMS use `OffTriggerConnection` with their own time, volume and metric tags. Keep `AND` or `OR` for untagged lists. For expressions, give every input a unique tag within its list. For example, `AtLeast(2, A, B, AtMost(1, C, D, E)) && !F` counts the nested vote as one input.

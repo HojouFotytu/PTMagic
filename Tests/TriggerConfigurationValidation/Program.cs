@@ -130,10 +130,48 @@ internal static class Program
       Valid("unused parameters do not invalidate legacy configuration", settings => { settings.MarketAnalyzer.MarketTrends[0].CorrelationLookback = 1; settings.MarketAnalyzer.MarketTrends[0].ATRPeriod = 0; });
       TerminalFallbackTests();
       HeldDefenseTests();
+      MetricReferenceTests();
       Console.WriteLine("Trigger configuration validation checks passed: " + _passed + ".");
       return 0;
     }
     catch (Exception ex) { Console.Error.WriteLine("Trigger configuration validation FAILED: " + ex); return 1; }
+  }
+
+  private static void MetricReferenceTests()
+  {
+    const string formula = "DEFAULT_AA_FORMULA";
+    const string market = "{SharedTrend.Breadth}";
+    Valid("unrelated braces and decimal literals pass through", settings =>
+      settings.GlobalSettings[0].PairsProperties[formula] = "{symbol} * 1.5");
+    const string asset = "{SharedTrend.RelativeStrengthBTC}";
+    Valid("PAIRS metric references accept market values, SMS asset values and case-insensitive availability", settings =>
+    {
+      settings.GlobalSettings[0].PairsProperties[formula] = "{sharedtrend.BREADTH.available}";
+      settings.SingleMarketSettings[0].PairsProperties[formula] = asset;
+      settings.SingleMarketSettings[0].PairsProperties["DEFAULT_AB_FORMULA"] = market;
+    });
+    foreach (var (reason, key, value) in new[]
+    {
+      ("disabled metric", formula, "{SharedTrend.MedianATRP}"),
+      ("unknown metric", formula, "{SharedTrend.UnknownMetric}"),
+      ("asset metric on Global", formula, asset),
+      ("missing trend", formula, "{Gone.Breadth}"),
+      ("nonformula PAIRS key", "DEFAULT_buy_value", market),
+      ("offset", formula + "_OFFSET", market),
+      ("percent offset", formula + "_OFFSETPERCENT", market),
+      ("mistyped suffix", formula, "{SharedTrend.Breadth.Availble}"),
+      ("missing closing brace", formula, "{SharedTrend.Breadth"),
+      ("embedded reference", formula, "1.5 * " + market),
+      ("blank metric", formula, "{SharedTrend.}")
+    })
+      Invalid("PAIRS rejects " + reason, settings => settings.GlobalSettings[0].PairsProperties[key] = value, "metric reference");
+    Invalid("metric and ordinary offset cannot target the same formula", settings =>
+    {
+      settings.GlobalSettings[0].PairsProperties[formula] = market;
+      settings.GlobalSettings[0].PairsProperties[formula + "_OFFSET"] = 1;
+    }, "conflicts with another assignment");
+    Invalid("DCA rejects metric references", settings => settings.GlobalSettings[0].DCAProperties[formula] = market, "metric reference");
+    Invalid("SMS rejects disabled metric references", settings => settings.SingleMarketSettings[0].PairsProperties[formula] = "{SharedTrend.MedianATRP}", "metric reference");
   }
 
   private static void TerminalFallbackTests()
@@ -171,6 +209,11 @@ internal static class Program
       } };
     }
     Valid("defense overlay is optional and accepts measured Global evidence", WithDefense);
+    Invalid("market metric cannot replace the held defense formula", s =>
+    {
+      WithDefense(s);
+      s.GlobalSettings[0].PairsProperties[target] = "{SharedTrend.Breadth}";
+    }, "conflicts with HeldMarketDefenseProperty");
     Invalid("missing defense target", s => { WithDefense(s); s.HeldMarketDefenseProperty = null; }, "HeldMarketDefenseProperty");
     Invalid("defense does not write arbitrary PT properties", s => { WithDefense(s); s.HeldMarketDefenseProperty = "DEFAULT_sell_strategy"; }, "HeldMarketDefenseProperty");
     Invalid("defense level requires evidence", s => { WithDefense(s); s.HeldMarketDefense[0].Triggers.Clear(); }, "requires market evidence");

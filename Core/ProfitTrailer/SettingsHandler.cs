@@ -322,6 +322,12 @@ namespace Core.ProfitTrailer
         item => String.Equals(item.SettingName, ptmagicInstance.DefaultSettingName, StringComparison.OrdinalIgnoreCase));
       var (path, properties) = ResolvePreset(Directory.GetCurrentDirectory(), fileType, setting, fallback);
       var fileLines = File.ReadAllLines(path).ToList();
+      // Bootstrap reads presets before this raid has measurements. Defer metric overrides
+      // instead of putting unresolved reference text in PT lines or change comments.
+      if (fileType.Equals("Pairs", StringComparison.OrdinalIgnoreCase) && properties != null &&
+          properties.Values.Any(value => PairsMetricFormula.Parse(value) != null))
+        properties = properties.Where(entry => PairsMetricFormula.Parse(entry.Value) == null)
+          .ToDictionary(entry => entry.Key, entry => entry.Value);
       if (template != null)
       {
         fileLines = template.Merge(fileType, fileLines, path, out _, out var overridden);
@@ -464,7 +470,9 @@ namespace Core.ProfitTrailer
           }
         }
 
-        Dictionary<string, string> globalPairsProperties = SettingsHandler.GetPropertiesAsDictionary(globalPairsLines);
+        // An ordinary SMS offset must see the effective numeric Global value.
+        Dictionary<string, string> globalPairsProperties = SettingsHandler.GetPropertiesAsDictionary(
+          PairsMetricFormula.RenderGlobal(ptmagicInstance, globalPairsLines));
         Dictionary<string, string> globalDCAProperties = SettingsHandler.GetPropertiesAsDictionary(globalDCALines);
         Dictionary<string, string> globalIndicatorsProperties = SettingsHandler.GetPropertiesAsDictionary(globalIndicatorsLines);
 
@@ -519,7 +527,7 @@ namespace Core.ProfitTrailer
             smsApplied.Add(new KeyValuePair<string, string>(marketPair, setting.SettingName));
           }
 
-          newPairsLines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], pairsPropertiesToApply, matchedTriggers, globalPairsProperties, newPairsLines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log);
+          newPairsLines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], pairsPropertiesToApply, matchedTriggers, globalPairsProperties, newPairsLines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log, pairs: true);
           newDCALines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], dcaPropertiesToApply, matchedTriggers, globalDCAProperties, newDCALines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log);
           newIndicatorsLines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], indicatorsPropertiesToApply, matchedTriggers, globalIndicatorsProperties, newIndicatorsLines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log);
         }
@@ -541,7 +549,7 @@ namespace Core.ProfitTrailer
       }
     }
 
-    public static List<string> BuildPropertyLinesForSingleMarketSetting(string mainMarket, string marketPair, List<SingleMarketSetting> appliedSettings, Dictionary<string, object> properties, Dictionary<string, List<string>> matchedTriggers, Dictionary<string, string> fullProperties, List<string> newPropertyLines, PTMagicConfiguration systemConfiguration, LogHelper log)
+    public static List<string> BuildPropertyLinesForSingleMarketSetting(string mainMarket, string marketPair, List<SingleMarketSetting> appliedSettings, Dictionary<string, object> properties, Dictionary<string, List<string>> matchedTriggers, Dictionary<string, string> fullProperties, List<string> newPropertyLines, PTMagicConfiguration systemConfiguration, LogHelper log, bool pairs = false)
     {
       if (properties.Keys.Count > 0)
       {
@@ -565,7 +573,10 @@ namespace Core.ProfitTrailer
           string propertyKeyName = propertyKey.Replace("_OFFSETPERCENT", "");
           propertyKeyName = propertyKeyName.Replace("_OFFSET", "");
 
-          string newValueString = SystemHelper.PropertyToString(properties[settingProperty]);
+          // Resolve only the winning assignment, using the full exchange symbol before PT key conversion.
+          var reference = pairs ? PairsMetricFormula.Parse(properties[settingProperty]) : null;
+          string newValueString = reference?.Resolve(systemConfiguration, marketPair)
+            ?? SystemHelper.PropertyToString(properties[settingProperty]);
           string oldValueString = SettingsHandler.GetCurrentPropertyValue(fullProperties, propertyKeyName, propertyKeyName.Replace("ALL_", "DEFAULT_"));
 
           newValueString = CalculatePropertyValue(settingProperty, oldValueString, newValueString, out propertyKey);

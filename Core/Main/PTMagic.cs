@@ -3100,6 +3100,9 @@ namespace Core.Main
       _desiredSms = this.TriggeredSingleMarketSettings
         .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
         .SelectMany(pair => pair.Value.Select(setting => pair.Key + "/" + setting.SettingName)).ToArray();
+      // A new observation can change PAIRS without a Global switch. Late FAILSAFE selection
+      // and SMS suppression must be settled before resolving the selected Global.
+      this.PairsLines = PairsMetricFormula.RenderGlobal(this, this.PairsLines, _decisionFresh);
       ConfigurationPayload desired = new ConfigurationPayload(this.ActiveSettingName, this.PairsLines,
         this.DCALines, this.IndicatorsLines, DestinationFingerprint(),
         this.PTMagicConfiguration.AnalyzerSettings.HeldMarketDefenseProperty, _desiredHeldDefense, _desiredHeldPolicyHash,

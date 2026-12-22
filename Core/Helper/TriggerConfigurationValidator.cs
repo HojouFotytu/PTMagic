@@ -4,6 +4,7 @@ using System.Linq;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
+using Core.ProfitTrailer;
 
 namespace Core.Helper
 {
@@ -58,6 +59,8 @@ namespace Core.Helper
           if (String.Equals(setting.SettingName.Trim(), "TEMPLATE", StringComparison.OrdinalIgnoreCase))
             errors.Add("TEMPLATE is reserved for shared preset files. Use UseTemplate on a Global instead.");
           string context = "GlobalSetting '" + setting.SettingName + "'";
+          PairsMetricFormula.Validate(context, true, setting.PairsProperties, setting.DCAProperties,
+            setting.IndicatorsProperties, trends, settings.HeldMarketDefense?.Count > 0 ? settings.HeldMarketDefenseProperty : null, errors);
           if (setting.Triggers == null)
           {
             errors.Add(context + " must have a Triggers array (empty is allowed for the default).");
@@ -100,6 +103,8 @@ namespace Core.Helper
           if (setting != null) ValidateFallback(setting, settings.SingleMarketSettings.ElementAtOrDefault(i + 1), errors);
           if (!CheckSettingName(setting?.SettingName, "SingleMarketSetting", names, errors)) continue;
           string context = "SingleMarketSetting '" + setting.SettingName + "'";
+          PairsMetricFormula.Validate(context, false, setting.PairsProperties, setting.DCAProperties,
+            setting.IndicatorsProperties, trends, null, errors);
           if (setting.Triggers == null)
           {
             errors.Add(context + " must have a Triggers array.");

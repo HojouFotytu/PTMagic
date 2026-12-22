@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Metric values in PAIRS formulas.** A Global or SMS can assign an enabled reading such as `{M5.MedianATRP}` to a formula in `PairsProperties`. Use `{M5.MedianATRP.Available}` for an optional 1 or 0 flag. SMS can also use matched asset values. Core refreshes assignments each completed raid, even under the same Global. Existing presets need no edits unless opting in. See [setup and missing data behavior](_Development/ARCHITECTURE.md#metric-values-in-pairs-formulas).
+
 - **Shared preset files.** Set `AnalyzerSettings.UseTemplate` to share PAIRS, DCA and INDICATORS from `_presets/TEMPLATE`. Each Global, including DEFAULT, can inherit the switch or turn it on or off independently. Preset values override shared keys before Analyzer adjustments and SMS. Monitor can edit the shared files and show which keys each preset overrides. The switch defaults to off. See [shared presets](_Development/ARCHITECTURE.md#shared-presets).
 
 - **Earlier highs and lows.** Upgrades now search older closed candles even when a full comparison is already saved. The raid log reports recovered ages or the blocked historical input. A rally at its high has no pullback leaders yet. A missing event stays unavailable to triggers.

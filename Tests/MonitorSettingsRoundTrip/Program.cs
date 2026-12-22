@@ -330,6 +330,15 @@ internal static class Program
         var source = Baseline();
         Equal(source.GlobalSettings[0].PairsProperties, AnalyzerSettingsForm.Apply(source, Form(source)).GlobalSettings[0].PairsProperties);
       });
+      Check("Global and SMS PAIRS formulas preserve metric references and availability", () =>
+      {
+        var source = Baseline();
+        source.GlobalSettings[0].PairsProperties["DEFAULT_AA_FORMULA"] = "{SharedTrend.Breadth}";
+        source.GlobalSettings[0].PairsProperties["DEFAULT_AB_FORMULA"] = "{sharedtrend.BREADTH.Available}";
+        source.SingleMarketSettings[0].PairsProperties["DEFAULT_AC_FORMULA"] = "{SharedTrend.RelativeStrengthBTC}";
+        source.SingleMarketSettings[0].PairsProperties["DEFAULT_AD_FORMULA"] = "{SharedTrend.RelativeStrengthBTC.Available}";
+        Equal(source, AnalyzerSettingsForm.Apply(source, Form(source)));
+      });
       Check("remove all properties retains unrelated sections", () =>
       {
         var source = Baseline(); var form = Form(source);

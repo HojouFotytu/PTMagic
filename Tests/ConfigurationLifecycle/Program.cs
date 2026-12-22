@@ -421,6 +421,7 @@ internal static partial class Program
           ExpectPairsMarketError(() => SettingsHandler.GetMainMarket(fixture.Configuration, new List<string> { "market = " + quote }, Log));
       });
       CheckTemplates();
+      CheckMetricFormulaDelivery();
       Check("null PAIRS DCA and INDICATORS groups inherit all default preset assignments", () =>
       {
         using var fixture = new Fixture();
