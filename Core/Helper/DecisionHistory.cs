@@ -64,6 +64,8 @@ namespace Core.Helper
   {
     public string Name { get; set; }
     public int TrendMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? FundingLookbackMinutes { get; set; }
     public DateTimeOffset AsOfUtc { get; set; }
     public DateTimeOffset ExpectedClosedCandleTimeUtc { get; set; }
     public string[] GlobalSymbols { get; set; } = Array.Empty<string>();

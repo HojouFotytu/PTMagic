@@ -9,6 +9,34 @@
 3. **Select.** Core evaluates ordinary Globals in configuration order and takes the first confirmed match. Single Market Settings (SMS) apply per-symbol overrides. [Trigger logic](../Core/MarketAnalyzer/MarketData/ThreeValuedTriggerLogic.cs) preserves unavailable inputs. An unavailable OffTrigger result leaves an active SMS in place.
 4. **Deliver.** Core sends the compiled PAIRS, DCA and INDICATORS together. The [delivery coordinator](../Core/ProfitTrailer/ConfigurationDelivery.cs) tracks the selected configuration separately from the last one ProfitTrailer acknowledged. Partial failure leaves delivery pending so Core can retry. TestMode keeps a separate preview.
 
+## Settled funding lookback
+
+On Binance Futures, open **Analyzer Settings → Market Trends** and set **Funding Lookback (minutes)**. Leave it blank or omit `FundingLookbackMinutes` to use `TrendMinutes`. Enter positive whole minutes. Only the trend duration needs to align with the candle interval. Enabling the field alone makes no funding requests.
+
+For example, this trend measures price over two hours and looks back twelve hours for settled funding.
+
+```json
+{
+  "Name": "H2",
+  "TrendMinutes": 120,
+  "FundingLookbackMinutes": 720,
+  "Metrics": "PriceTrend,NegativeFundingBreadth,NegativeFundingPressure"
+}
+```
+
+Each observation includes settlements strictly after the start of its lookback and through its own analysis time. Rate, median and breadth use the latest regular settlement per market. `FundingSum` totals all regular payments in that window. A verified window without a regular payment gives a zero sum and an unavailable latest rate. Incomplete history stays unavailable. Global readings require at least 90% of selected markets.
+
+Pressure and comparisons against history need at least three regular settlements across twice the lookback, including one inside the current window. They use actual settlement intervals. Price, volume, ATR, projected funding and the time between Delta observations keep their original trend duration.
+
+| H2 with a 720-minute lookback | Current observation | Including Delta |
+| --- | ---: | ---: |
+| Rate, sum, median and breadth | 720 min | 840 min |
+| Pressure and comparisons against history | 1,440 min | 1,560 min |
+
+At 11:01 the H2 comparison uses 09:01. If both readings use the same 09:00 settlement, Delta is unavailable. Market-wide readings use the oldest of the contributing latest settlement times. Monitor tooltips show the lookback and source age at analysis. The raid log and decision history record any override.
+
+PTMagic shares the longest required funding history across enabled metrics. Shortening retention also trims the intervals marked as verified. Widening it later requires verification of missing history, including after restart. On upgrade the first refresh rechecks coverage from version 1 funding caches. Keep the cache files in place.
+
 ## Shared presets
 
 Each PTMagic instance can share properties across its Globals. In Monitor, open **Preset Files** to create or edit `_presets/TEMPLATE/PAIRS.properties`, `DCA.properties` and `INDICATORS.properties`. You can use just one file. The starter trio contains commented examples. Keep the folder name uppercase on Linux. File names are matched case-insensitively.

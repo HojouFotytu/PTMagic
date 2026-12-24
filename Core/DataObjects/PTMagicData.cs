@@ -163,6 +163,11 @@ namespace Core.Main.DataObjects.PTMagicData
     public int MaxMarkets { get; set; } = 0;
     public int TrendMinutes { get; set; } = 0;
 
+    // Native settlement times are independent of the candle interval.
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? FundingLookbackMinutes { get; set; }
+    internal int SettledFundingMinutes => FundingLookbackMinutes ?? TrendMinutes;
+
     [DefaultValue("")]
     public string Metrics { get; set; } = "";
 

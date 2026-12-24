@@ -54,18 +54,21 @@ namespace Core.MarketAnalyzer.MarketData
     private readonly Dictionary<string, Series> _series = new Dictionary<string, Series>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _served = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
-    public static int RequiredHorizonMinutes(IEnumerable<MarketTrend> trends)
+    public static int RequiredHorizonMinutes(IEnumerable<MarketTrend> trends, AnalyzerSettings analyzer = null)
     {
-      int[] values = (trends ?? Enumerable.Empty<MarketTrend>())
-        .Where(trend => trend != null && String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)
-          && trend.TrendMinutes > 0)
-        .Select(trend => {
-          var metrics = MarketTrendMetrics.ParseEnabled(trend);
-          return ContextualMarketMetrics.NeedsFunding(metrics) ? metrics.Where(ContextualMarketMetrics.IsFunding)
-            .Max(metric => ContextualMarketMetrics.FundingHistoryMinutes(trend.TrendMinutes, metric))
-            : FuturesFundingFeatureEngine.HasAnyMetrics(metrics) ? trend.TrendMinutes : 0;
-        }).ToArray();
-      return values.Length == 0 ? 0 : values.Max();
+      int horizon = 0;
+      foreach (MarketTrend trend in trends ?? Enumerable.Empty<MarketTrend>())
+      {
+        if (trend == null || trend.TrendMinutes <= 0 ||
+            !String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)) continue;
+        var deltas = MarketTrendDeltaSelection.Select(trend, analyzer);
+        foreach (string metric in MarketTrendMetrics.ParseEnabled(trend))
+        {
+          int? required = MarketTrendHistoryRequirements.FundingMinutes(trend, metric, deltas.Contains(metric));
+          if (required.HasValue) horizon = Math.Max(horizon, required.Value);
+        }
+      }
+      return horizon;
     }
 
     public static void ValidateBudget(int budget)
@@ -82,8 +85,7 @@ namespace Core.MarketAnalyzer.MarketData
     /// only times strictly before its final timestamp: the boundary is fetched
     /// again, so simultaneous symbols or Regular/Special rows cannot be lost.
     /// If an entire page shares that timestamp, fall back to symbol queries.
-    /// Existing per-symbol histories, disk format and strict metric semantics
-    /// remain unchanged.
+    /// Bulk and per-symbol requests share the same retention and coverage rules.
     /// </summary>
     public async Task<FundingRefreshReport> RefreshWithBulkAsync(
       IEnumerable<string> eligible, int horizonMinutes, DateTimeOffset asOfUtc,
@@ -278,11 +280,7 @@ namespace Core.MarketAnalyzer.MarketData
           foreach (string symbol in _series.Keys.Where(x => !active.Contains(x)).ToArray()) _series.Remove(symbol);
           foreach (string symbol in _served.Keys.Where(x => !active.Contains(x)).ToArray()) _served.Remove(symbol);
           _restored.RemoveWhere(symbol => !active.Contains(symbol));
-          foreach (Series state in _series.Values)
-          {
-            foreach (var key in state.Rows.Keys.Where(x => x.At < start).ToArray()) state.Rows.Remove(key);
-            state.Complete.RemoveAll(x => x.End < start);
-          }
+          foreach (Series state in _series.Values) TrimHistory(state, start);
           schedule = symbols.OrderBy(s => _served.TryGetValue(s, out long last) ? last : long.MinValue)
             .ThenBy(s => s, StringComparer.Ordinal).ToArray();
         }
@@ -305,8 +303,7 @@ namespace Core.MarketAnalyzer.MarketData
                 state.Rows[key] = row;
               }
               state.Complete.AddRange(saved.CompleteIntervals);
-              foreach (var key in state.Rows.Keys.Where(value => value.At < start).ToArray()) state.Rows.Remove(key);
-              state.Complete.RemoveAll(value => value.End < start);
+              TrimHistory(state, start);
             }
             if (saved.Rows.Count > 0 || saved.CompleteIntervals.Count > 0) restored++;
           }
@@ -438,6 +435,21 @@ namespace Core.MarketAnalyzer.MarketData
       if (!_series.TryGetValue(symbol, out var state))
         _series[symbol] = state = new Series();
       return state;
+    }
+
+    private static void TrimHistory(Series state, long start)
+    {
+      foreach (var key in state.Rows.Keys.TakeWhile(key => key.At < start).ToArray())
+        state.Rows.Remove(key);
+
+      // A query spanning the cutoff no longer proves that its discarded prefix
+      // was empty. Clip its coverage too, so widening the lookback fetches it again.
+      state.Complete.RemoveAll(part => part.End < start);
+      for (int i = 0; i < state.Complete.Count; i++)
+      {
+        var part = state.Complete[i];
+        if (part.Start < start) state.Complete[i] = (start, part.End);
+      }
     }
 
     private static long FirstUncovered(Series state, long start, long end)

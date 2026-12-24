@@ -7,7 +7,7 @@ using Core.Main.DataObjects.PTMagicData;
 namespace Core.MarketAnalyzer.MarketData
 {
   /// <summary>
-  /// FundingRate: latest REGULAR settlement within the MarketTrend window.
+  /// FundingRate: latest REGULAR settlement within the settled funding lookback.
   /// FundingSum: sum of all REGULAR settlements in that window.
   /// Both are percentage points (native decimal rate times 100); no assumed
   /// 8-hour cadence, invented zero for incomplete source, or annualization.
@@ -36,6 +36,10 @@ namespace Core.MarketAnalyzer.MarketData
 
     public static bool HasGlobalMetrics(IReadOnlyCollection<string> metrics) =>
       metrics != null && metrics.Any(IsGlobalMetric);
+
+    public static bool IsSettledMetric(string metric) =>
+      IsMetric(metric) || IsGlobalMetric(metric) ||
+      (ContextualMarketMetrics.IsFunding(metric) && !ContextualMarketMetrics.IsProjectedFunding(metric));
 
     public static bool HasAnyMetrics(IReadOnlyCollection<string> metrics) =>
       HasMetrics(metrics) || HasGlobalMetrics(metrics);
@@ -178,10 +182,10 @@ namespace Core.MarketAnalyzer.MarketData
           if (metric == MarketTrendMetrics.FundingRate ? !needRate : !needSum)
             continue;
           string error = !futures ? "Funding metrics require BinanceFutures, not Spot/BinanceUS."
-            : !valid ? "Funding history is not completely verified over this MarketTrend window."
+            : !valid ? "Funding history is not completely verified over this funding lookback."
             : unclassified ? "Funding history includes an unclassified rateType; cannot infer Regular or Special."
             : metric == MarketTrendMetrics.FundingRate && regular.Length == 0
-              ? "No regular funding settlement occurred inside the configured MarketTrend window."
+              ? "No regular funding settlement occurred inside the configured funding lookback."
               : "";
           if (error.Length > 0)
           {

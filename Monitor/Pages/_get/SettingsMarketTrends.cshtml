@@ -78,6 +78,14 @@
           </div>
         </div>
 
+        <div class="form-group row">
+          <label class="col-md-4 col-form-label" for="FundingLookback_@(Model.MarketTrendName)">Funding Lookback (minutes)</label>
+          <div class="col-md-8">
+            <input type="number" min="1" step="1" class="form-control" id="FundingLookback_@(Model.MarketTrendName)" name="MarketAnalyzer_MarketTrend_@(Model.MarketTrendName)|FundingLookbackMinutes" value="@AnalyzerSettingsEditor.PropertyValue(Model.MarketTrend.FundingLookbackMinutes)" placeholder="Use Trend Minutes" />
+            <span class="help-block"><small>Leave blank to use Trend Minutes or enter positive whole minutes for settled funding. Pressure and history comparisons use twice this window. Projected funding and Delta timing still use Trend Minutes. A repeated settlement cannot produce a new funding Delta.</small></span>
+          </div>
+        </div>
+
         @foreach (string field in new[] { "ATRPeriod", "VolumeExpansionLookback", "CorrelationLookback", "TopNVolumeCount", "ATRPBreadthThreshold", "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "ExtremePositiveFundingThreshold", "ExtremeNegativeFundingThreshold", "StrongBuyerDominanceThreshold" }) {
           <div class="form-group row">
             <label class="col-md-4 col-form-label">@Core.Helper.SystemHelper.SplitCamelCase(field)</label>

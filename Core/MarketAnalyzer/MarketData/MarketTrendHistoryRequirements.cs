@@ -54,6 +54,22 @@ namespace Core.MarketAnalyzer.MarketData
       return (int)Math.Min(slots, MarketDataWarmStartCache.MaximumFileCandles);
     }
 
+    // The older observation ends one trend duration before the current one.
+    // A longer settlement lookback changes the data at each endpoint, never their spacing.
+    internal static int? FundingMinutes(MarketTrend trend, string metric, bool delta)
+    {
+      int minutes;
+      if (ContextualMarketMetrics.IsProjectedFunding(metric))
+        minutes = ContextualMarketMetrics.FundingHistoryMinutes(trend.TrendMinutes, metric);
+      else if (ContextualMarketMetrics.IsFunding(metric))
+        minutes = ContextualMarketMetrics.FundingHistoryMinutes(trend.SettledFundingMinutes, metric);
+      else if (FuturesFundingFeatureEngine.IsMetric(metric) || FuturesFundingFeatureEngine.IsGlobalMetric(metric))
+        minutes = trend.SettledFundingMinutes;
+      else
+        return null;
+      return delta ? checked(minutes + trend.TrendMinutes) : minutes;
+    }
+
     public static IReadOnlyList<MarketTrendHistoryRequirement> Describe(MarketTrend trend,
       IReadOnlyCollection<string> metrics, TimeSpan sourceInterval, DateTimeOffset asOfUtc,
       int? configuredStoreDataMaxHours = null,
@@ -79,25 +95,21 @@ namespace Core.MarketAnalyzer.MarketData
       {
         if (!MarketTrendMetrics.IsKnown(metric)) continue;
         bool projectedFunding = ContextualMarketMetrics.IsProjectedFunding(metric);
-        long? fundingWindow = null;
-        if (ContextualMarketMetrics.IsFunding(metric) || FuturesFundingFeatureEngine.IsMetric(metric) || FuturesFundingFeatureEngine.IsGlobalMetric(metric))
-          fundingWindow = (long)(ContextualMarketMetrics.IsFunding(metric)
-            ? ContextualMarketMetrics.FundingHistoryMinutes(trend.TrendMinutes, metric) : trend.TrendMinutes)
-            + (deltaNames.Contains(metric) ? trend.TrendMinutes : 0);
+        long? fundingWindow = FundingMinutes(trend, metric, deltaNames.Contains(metric));
         if (fundingWindow.HasValue && !projectedFunding)
         {
           result.Add(new MarketTrendHistoryRequirement
           {
             Metric = metric, SourceDataFamily = "BinanceFuturesFunding",
-            Basis = ContextualMarketMetrics.IsFunding(metric)
-              ? "Latest regular settlement daily-equivalent rate versus prior regular settlements with actual elapsed intervals. Verified funding history covers twice the trend window, plus one for Delta."
-              : (FuturesFundingFeatureEngine.IsGlobalMetric(metric)
-              ? "Global market aggregate of each selected market's latest Regular settlement; " +
-                "at least 90% of the frozen global population requires valid latest rates. "
-              : "") + "Fully paginated historical regular funding settlements from the exact " +
-              trend.TrendMinutes + " minute MarketTrend window, with the provider's own " +
-              "settlement timestamps and variable funding schedule. A complete provider " +
-              "query is required; no hardcoded 8h interval or separate retention hours.",
+            Basis = "Settled funding lookback " + trend.SettledFundingMinutes + "m. " +
+              (ContextualMarketMetrics.IsFunding(metric)
+                ? "Compare daily-equivalent rates over two lookbacks using actual intervals. Require three regular settlements with the latest inside the lookback."
+                : metric == MarketTrendMetrics.FundingSum
+                  ? "Sum all regular settlements. A verified empty window sums to zero."
+                  : "Use the latest regular settlement in the window.") +
+              (FuturesFundingFeatureEngine.IsGlobalMetric(metric) || ContextualMarketMetrics.IsGlobalFunding(metric)
+                ? " Requires 90% coverage of the selected markets." : "") +
+              (deltaNames.Contains(metric) ? " Delta compares observations " + trend.TrendMinutes + "m apart." : ""),
             CalculationWindowMinutes = fundingWindow.Value, FundingWindowMinutes = fundingWindow,
             MinimumClosedSourceCandles = 0, RequiredStoredSourceCandles = 0,
             RequiredStoreDataMaxHours = 0, RecommendedStoreDataMaxHours = 0,

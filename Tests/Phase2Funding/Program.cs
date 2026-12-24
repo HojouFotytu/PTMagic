@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
-using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -133,6 +133,97 @@ internal static class Program
     {
       if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
+    _passed++;
+  }
+
+  private static async Task TestFundingLookbackChanges()
+  {
+    const string symbol = "BTCUSDT";
+    string[] symbols = { symbol };
+    var later = Pin.AddMinutes(1);
+    foreach (bool restartBeforeTrim in new[] { false, true })
+    {
+      string root = Path.Combine(Path.GetTempPath(), "PTM_FundingTrim_" + Guid.NewGuid().ToString("N"));
+      try
+      {
+        var service = new FuturesFundingDataService(root);
+        await service.RefreshAsync(symbols, 720, Pin, 1, Read, Log);
+        Assert(service.TrySnapshot(symbol, 720, Pin, out var original) && original.Count == 2,
+          "The original twelve-hour query must cover both settlements.");
+        if (restartBeforeTrim) service = new FuturesFundingDataService(root);
+
+        // Advancing the pin forces a write of the trimmed state. The first
+        // settlement now lies outside the narrow window, the second inside it.
+        await service.RefreshAsync(symbols, 120, later, 1, Read, Log);
+        Assert(service.TrySnapshot(symbol, 120, later, out var retained) && retained.Count == 1 &&
+          !service.TrySnapshot(symbol, 720, later, out _),
+          "A trimmed series must stop certifying the discarded settlement.");
+
+        var restarted = new FuturesFundingDataService(root);
+        await restarted.RefreshAsync(symbols, 720, later, 0, Read, Log);
+        Assert(!restarted.TrySnapshot(symbol, 720, later, out _) &&
+          restarted.TrySnapshot(symbol, 120, later, out var narrow) && narrow.Count == 1 &&
+          restarted.TrySnapshot(symbol, 60, later, out var empty) && empty.Count == 0,
+          "Restart must retain verified data and empty periods only inside the saved horizon.");
+
+        DateTimeOffset? requestedFrom = null;
+        var repaired = await restarted.RefreshWithBulkAsync(symbols, 720, later, 1, Read,
+          (from, to, limit, ct) =>
+          {
+            requestedFrom = from;
+            return Read(symbol, from, to, limit, ct);
+          }, Log);
+        Assert(requestedFrom == later.AddMinutes(-720).AddMilliseconds(1) &&
+          repaired.BulkRequests == 1 && repaired.CompleteSymbols == 1 &&
+          restarted.TrySnapshot(symbol, 720, later, out var restored) && restored.Count == 2 &&
+          restored.Sum(row => row.NativeRate) == -0.0001m,
+          "Widening must reverify the discarded prefix and retain each settlement once.");
+      }
+      finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+    _passed++;
+  }
+
+  private static async Task TestLegacyFundingCoverage()
+  {
+    string root = Path.Combine(Path.GetTempPath(), "PTM_FundingV1_" + Guid.NewGuid().ToString("N"));
+    try
+    {
+      const string symbol = "BTCUSDT";
+      var disk = new FuturesFundingDiskCache(root);
+      string path = disk.CachePath(symbol);
+      Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+      // V1 retained a twelve-hour coverage interval after dropping the older row.
+      using (var writer = new BinaryWriter(new GZipStream(File.Create(path), CompressionLevel.Fastest)))
+      {
+        writer.Write(0x464E4443);
+        writer.Write(1);
+        writer.Write(symbol);
+        writer.Write(1);
+        writer.Write(Pin.AddMinutes(-60).ToUnixTimeMilliseconds());
+        writer.Write("Regular");
+        writer.Write("-0.0002");
+        writer.Write(true);
+        writer.Write("100");
+        writer.Write(1);
+        writer.Write(Pin.AddMinutes(-720).ToUnixTimeMilliseconds() + 1);
+        writer.Write(Pin.ToUnixTimeMilliseconds());
+        writer.Write(0x43444E46);
+      }
+      var legacy = disk.TryRestore(symbol, Pin, Log);
+      Assert(legacy.Rows.Count == 1 && legacy.CompleteIntervals.Count == 0,
+        "V1 observations survive migration, but their coverage must be reverified.");
+      var service = new FuturesFundingDataService(root);
+      await service.RefreshAsync(new[] { symbol }, 720, Pin, 0, Read, Log);
+      Assert(!service.TrySnapshot(symbol, 720, Pin, out _), "Unverified V1 coverage must stay unavailable.");
+      var repaired = await service.RefreshAsync(new[] { symbol }, 720, Pin, 1, Read, Log);
+      var restarted = new FuturesFundingDataService(root);
+      var loaded = await restarted.RefreshAsync(new[] { symbol }, 720, Pin, 1, Read, Log);
+      Assert(repaired.Requests == 1 && loaded.Requests == 0 &&
+        restarted.TrySnapshot(symbol, 720, Pin, out var rows) && rows.Count == 2,
+        "The first completed refresh must persist coverage that survives the next restart.");
+    }
+    finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
     _passed++;
   }
 
@@ -843,6 +934,10 @@ internal static class Program
     {
       TestFundingDiskCache();
       await TestServiceRestartPersistence();
+      await TestFundingLookbackChanges();
+      await FundingLookbackTests.Run();
+      _passed++;
+      await TestLegacyFundingCoverage();
       await TestPartialCoverageSurvivesRestart();
       TestPayload();
       TestSpecialAndUnknownTypes();

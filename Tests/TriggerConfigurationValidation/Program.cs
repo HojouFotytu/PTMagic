@@ -27,6 +27,14 @@ internal static class Program
       Invalid("unsupported source interval", settings => settings.MarketAnalyzer.CandleIntervalMinutes = 2, "must be 3 or 5");
       Valid("3m source with 21m trend", settings => { settings.MarketAnalyzer.CandleIntervalMinutes = 3; settings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 21; });
       Warning("3m source with incompatible 20m trend", settings => { settings.MarketAnalyzer.CandleIntervalMinutes = 3; settings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 20; }, "18m or 21m");
+      Valid("funding lookback is independent of candle duration", s =>
+        s.MarketAnalyzer.MarketTrends[0].FundingLookbackMinutes = 721);
+      foreach (int invalid in new[] { -1, 0, 20000000, Int32.MaxValue })
+        Invalid("invalid funding history window " + invalid, s =>
+        {
+          s.MarketAnalyzer.MarketTrends[0].Metrics += ",NegativeFundingPressure";
+          s.MarketAnalyzer.MarketTrends[0].FundingLookbackMinutes = invalid;
+        }, "FundingLookbackMinutes");
       var incompatibleSettings = Baseline();
       incompatibleSettings.MarketAnalyzer.CandleIntervalMinutes = 3;
       incompatibleSettings.MarketAnalyzer.MarketTrends[0].TrendMinutes = 20;

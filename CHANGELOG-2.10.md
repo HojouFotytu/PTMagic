@@ -2,6 +2,8 @@
 
 ## 2.10 at a glance
 
+- **Independent settled funding lookback (PTM-003).** Set `FundingLookbackMinutes` per MarketTrend or leave it blank to inherit `TrendMinutes`. Monitor shows the lookback and age of the settlement. Delta timing and projected funding stay on the trend duration. The funding cache now drops verification for discarded history and rechecks older cache coverage on upgrade. See [configuration and examples](_Development/ARCHITECTURE.md#settled-funding-lookback).
+
 - **Metric values in PAIRS formulas.** A Global or SMS can assign an enabled reading such as `{M5.MedianATRP}` to a formula in `PairsProperties`. Use `{M5.MedianATRP.Available}` for an optional 1 or 0 flag. SMS can also use matched asset values. Core refreshes assignments each completed raid, even under the same Global. Existing presets need no edits unless opting in. See [setup and missing data behavior](_Development/ARCHITECTURE.md#metric-values-in-pairs-formulas).
 
 - **Shared preset files.** Set `AnalyzerSettings.UseTemplate` to share PAIRS, DCA and INDICATORS from `_presets/TEMPLATE`. Each Global, including DEFAULT, can inherit the switch or turn it on or off independently. Preset values override shared keys before Analyzer adjustments and SMS. Monitor can edit the shared files and show which keys each preset overrides. The switch defaults to off. See [shared presets](_Development/ARCHITECTURE.md#shared-presets).

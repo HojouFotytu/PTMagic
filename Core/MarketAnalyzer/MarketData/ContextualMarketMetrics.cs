@@ -65,7 +65,7 @@ namespace Core.MarketAnalyzer.MarketData
         if (selected.Any(IsProjectedFunding))
           AddProjectedFunding(trend, selected, symbols, Normalize(assetSymbols), store, interval, fundingData, asOf, exchange, global, assets);
         if (selected.Any(metric => IsFunding(metric) && !IsProjectedFunding(metric)))
-          AddFunding(trend.TrendMinutes, selected, symbols, Normalize(assetSymbols), fundingData, asOf, exchange, global, assets);
+          AddFunding(trend.SettledFundingMinutes, selected, symbols, Normalize(assetSymbols), fundingData, asOf, exchange, global, assets);
       }
       return new FlowPriceConfirmationResult { GlobalMetrics = global, AssetMetrics = assets };
     }
@@ -218,7 +218,7 @@ namespace Core.MarketAnalyzer.MarketData
       bool unknown = history == null || history.Any(r => !r.IsRegular && !String.Equals(r.RateType, "Special", StringComparison.OrdinalIgnoreCase));
       if (unknown || regular.Length < 3 || regular[^1].FundingTimeUtc <= asOf.AddMinutes(-minutes))
         return Sample(Double.NaN, asOf, null, regular.Length,
-          "Requires coverage of two trend horizons, the latest Regular settlement within the current horizon, and at least two complete observed settlement intervals.");
+          "Requires two verified funding lookbacks, the latest Regular settlement inside the current lookback, and at least two complete observed settlement intervals.");
       var previous = new List<double>(regular.Length - 2);
       for (int i = 1; i < regular.Length; i++)
       {

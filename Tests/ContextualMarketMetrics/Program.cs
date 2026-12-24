@@ -120,6 +120,14 @@ var change = MarketTrendDeltaEngine.Calculate(hour,new[]{M.ProjectedFundingCostI
 Near(change.AssetMetrics[names[0]][M.ProjectedFundingCostInPriorATR].Delta,.5,
   "a payment entering the forecast window registers even when the latest settlement has not changed");
 
+hour.FundingLookbackMinutes = 720;
+var extended = MarketTrendAnalyticsEngine.Calculate(hour,names,names,carryStore,interval,pin,
+  exchangeName:"BinanceFutures",fundingData:payments);
+Check(extended.MarketMetrics[M.MedianProjectedFundingCostInPriorATR].Value ==
+  projection.MarketMetrics[M.MedianProjectedFundingCostInPriorATR].Value && names.All(symbol =>
+    extended.AssetMetrics[symbol][M.ProjectedFundingCostInPriorATR].Value ==
+      projection.AssetMetrics[symbol][M.ProjectedFundingCostInPriorATR].Value),
+  "settled funding lookback leaves projected funding unchanged");
 var later=pin.AddMinutes(31);
 var overdue=new FuturesFundingDataService();
 await LoadPayments(overdue,later);

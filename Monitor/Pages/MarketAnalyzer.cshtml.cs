@@ -311,7 +311,7 @@ namespace Monitor.Pages
               ColorClass = InlineAssetMetricColor(metric, feature),
               Tooltip = feature == null
                 ? "Metric was calculated but no value was published for this MarketTrend."
-                : FeatureTooltip(feature)
+                : MetricFeatureTooltip(snapshot, metric, feature)
             });
           }
 
@@ -567,8 +567,8 @@ namespace Monitor.Pages
         MarketTrendMetrics.BTCETHVolumeShare => "Combined BTC and ETH quote-volume share of complete eligible global universe in latest complete trend period, percent.",
         MarketTrendMetrics.MeanCorrelationToBTC => "Arithmetic mean of valid BTC correlation coefficients across the selected global population; at least 90% coverage. BTC is included only when it belongs to that population. Unitless coefficient.",
         MarketTrendMetrics.MedianCorrelationToBTC => "Median of valid BTC correlation coefficients across the selected global population; at least 90% coverage. BTC is included only when it belongs to that population. Unitless coefficient.",
-        MarketTrendMetrics.FundingRate => "Latest regular funding settlement in the configured MarketTrend window, as a percentage. Missing regular settlements remain unavailable.",
-        MarketTrendMetrics.FundingSum => "Sum of regular funding settlements in the configured MarketTrend window, as a percentage. Unverified history remains unavailable.",
+        MarketTrendMetrics.FundingRate => "Latest regular funding settlement in the funding lookback, as a percentage. Missing regular settlements remain unavailable.",
+        MarketTrendMetrics.FundingSum => "Sum of regular funding settlements in the funding lookback, as a percentage. Unverified history remains unavailable.",
         MarketTrendMetrics.MedianFundingRate => "Median latest source-verified Regular funding rate among the exact selected global population, in percentage points. Requires at least 90% market coverage.",
         MarketTrendMetrics.PositiveFundingBreadth => "Percent of markets with strictly positive latest valid Regular funding rates among valid global markets; zero is neutral. Requires 90% eligible-market coverage.",
         MarketTrendMetrics.NegativeFundingBreadth => "Percent of markets with strictly negative latest valid Regular funding rates among valid global markets; zero is neutral. Requires 90% eligible-market coverage.",
@@ -584,9 +584,24 @@ namespace Monitor.Pages
       };
     }
 
-    public string GlobalFeatureTooltip(MarketTrendAnalyticsMonitorTrend trend, string metric, FeatureValueSnapshot feature)
+    private string MetricFeatureTooltip(MarketTrendAnalyticsMonitorTrend trend, string metric, FeatureValueSnapshot feature)
     {
       string detail = FeatureTooltip(feature);
+      if (trend == null || feature == null || !FuturesFundingFeatureEngine.IsSettledMetric(metric)) return detail;
+      int minutes = trend.FundingLookbackMinutes ?? trend.TrendMinutes;
+      string age = "";
+      if (feature.SourceDataTimestampUtc is DateTimeOffset source && feature.CalculatedAtUtc >= source)
+      {
+        bool aggregate = FuturesFundingFeatureEngine.IsGlobalMetric(metric) || ContextualMarketMetrics.IsGlobalFunding(metric);
+        age = (aggregate ? "Oldest contributing settlement" : "Latest settlement") +
+          " was " + (int)(feature.CalculatedAtUtc - source).TotalMinutes + "m old at analysis. ";
+      }
+      return "Settled funding lookback " + minutes + "m. " + age + detail;
+    }
+
+    public string GlobalFeatureTooltip(MarketTrendAnalyticsMonitorTrend trend, string metric, FeatureValueSnapshot feature)
+    {
+      string detail = MetricFeatureTooltip(trend, metric, feature);
       if (feature == null || !BreadthExtremeHistory.IsMetric(metric)) return detail;
       string basis = trend?.HistoryRequirements?.FirstOrDefault(r => r.Metric == metric)?.Basis;
       return String.IsNullOrWhiteSpace(basis) ? detail : basis + " " + detail;

@@ -415,7 +415,7 @@ namespace Core.MarketAnalyzer.MarketData
         string[] globalRateSymbols = FuturesFundingFeatureEngine.HasGlobalMetrics(enabledMetrics)
           ? globalUniverse : Array.Empty<string>();
         var funding = FuturesFundingFeatureEngine.Calculate(assetUniverse,
-          enabledMetrics, marketTrend.TrendMinutes, calculatedAtUtc, exchangeName,
+          enabledMetrics, marketTrend.SettledFundingMinutes, calculatedAtUtc, exchangeName,
           fundingData, globalRateSymbols);
         foreach (var asset in funding)
         {
@@ -541,6 +541,7 @@ namespace Core.MarketAnalyzer.MarketData
         MarketTrendName = marketTrend.Name ?? "",
         SmsRelativePriceTrend = smsRelativePriceTrend,
         TrendMinutes = marketTrend.TrendMinutes,
+        FundingLookbackMinutes = marketTrend.FundingLookbackMinutes,
         CalculatedAtUtc = calculatedAtUtc,
         GlobalSymbols = Array.AsReadOnly(globalUniverse),
         AssetSymbols = Array.AsReadOnly(assetUniverse),
@@ -1050,6 +1051,7 @@ namespace Core.MarketAnalyzer.MarketData
     public IReadOnlyDictionary<string, int> GlobalInvalidReturnReasons { get; init; } = new Dictionary<string, int>();
     public IReadOnlyDictionary<string, int> AssetInvalidReturnReasons { get; init; } = new Dictionary<string, int>();
     public int TrendMinutes { get; init; }
+    public int? FundingLookbackMinutes { get; init; }
     public DateTimeOffset CalculatedAtUtc { get; init; }
     public IReadOnlyList<string> GlobalSymbols { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> AssetSymbols { get; init; } = Array.Empty<string>();

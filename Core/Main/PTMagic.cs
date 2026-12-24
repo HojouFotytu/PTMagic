@@ -3305,6 +3305,7 @@ namespace Core.Main
             BinanceFuturesAnalyticsRuntime.CurrentTrendAnalyses.Values.Select(analysis => new DecisionTrendUniverse
             {
               Name = analysis.MarketTrendName, TrendMinutes = analysis.TrendMinutes, AsOfUtc = analysis.CalculatedAtUtc,
+              FundingLookbackMinutes = analysis.FundingLookbackMinutes,
               ExpectedClosedCandleTimeUtc = analysis.ExpectedClosedCandleTimeUtc,
               GlobalSymbols = analysis.GlobalSymbols.ToArray(), AssetSymbols = analysis.AssetSymbols.ToArray()
             }).ToArray()

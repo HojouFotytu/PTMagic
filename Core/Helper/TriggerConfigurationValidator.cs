@@ -41,6 +41,16 @@ namespace Core.Helper
           errors.Add("Duplicate MarketTrend name '" + trend.Name + "' (names are case-insensitive).");
         }
         if (trend != null) ValidateMetricParameters(trend, errors);
+        if (trend?.FundingLookbackMinutes is int minutes)
+        {
+          if (minutes <= 0)
+            errors.Add("MarketTrend '" + trend.Name + "' FundingLookbackMinutes must be positive whole minutes or omitted.");
+          // The shared funding collector cannot query a range beginning before Unix time.
+          else if (2L * minutes + trend.TrendMinutes > Int32.MaxValue ||
+              FuturesFundingDataService.RequiredHorizonMinutes(new[] { trend }, settings) >
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60)
+            errors.Add("MarketTrend '" + trend.Name + "' FundingLookbackMinutes exceeds the supported funding history range.");
+        }
       }
 
       if (settings.GlobalSettings == null)

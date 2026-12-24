@@ -34,6 +34,17 @@ internal static class Program
         Require(BuildIdentity.CommitBuildNumber == BuildIdentity.FormatCommitBuildNumber(embeddedSeconds));
         Require(System.Text.RegularExpressions.Regex.IsMatch(BuildIdentity.CommitBuildNumber, @"^[0-9]{12}$"));
       });
+      Run("decision history preserves optional funding lookbacks", directory =>
+      {
+        var raid = Record("settlements");
+        raid.Universes = new[] {
+          new DecisionTrendUniverse { Name = "H2", TrendMinutes = 120, FundingLookbackMinutes = 720 },
+          new DecisionTrendUniverse { Name = "H12", TrendMinutes = 720 }
+        };
+        var saved = Read(new DecisionHistoryWriter(directory).Append(raid, 30)).Single().Universes;
+        Require(saved[0].TrendMinutes == 120 && saved[0].FundingLookbackMinutes == 720 &&
+          saved[1].FundingLookbackMinutes == null);
+      });
       Run("atomic compressed raids are independently readable with exact UTC filenames", directory =>
       {
         var writer = new DecisionHistoryWriter(directory);

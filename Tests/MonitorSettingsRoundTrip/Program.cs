@@ -84,6 +84,48 @@ internal static class Program
         Require(saved.MarketAnalyzer.MarketTrends.Single().BreadthExtremeLookbackMinutes == 10080);
         Require(source.MarketAnalyzer.MarketTrends.Single().BreadthExtremeLookbackMinutes == 360);
       });
+      Check("funding tooltip distinguishes lookback and source age from the snapshot", () =>
+      {
+        var page = new Monitor.Pages.MarketAnalyzerModel();
+        var trend = new MarketTrendAnalyticsMonitorTrend { TrendMinutes = 120, FundingLookbackMinutes = 720 };
+        var at = DateTimeOffset.Parse("2026-12-24T02:01:00Z");
+        var reading = new FeatureValueSnapshot { IsValid = true, CalculatedAtUtc = at,
+          SourceDataTimestampUtc = at.AddMinutes(-121), Value = 1 };
+        string tooltip = page.GlobalFeatureTooltip(trend, "NegativeFundingBreadth", reading);
+        Require(tooltip.Contains("720m") && tooltip.Contains("121m"));
+        Require(!page.GlobalFeatureTooltip(trend, "MedianProjectedFundingCostInPriorATR", reading).Contains("720m"));
+      });
+      Check("MarketTrend funding lookback persists independently and clears to inheritance", () =>
+      {
+        WithFile((directory, source) =>
+        {
+          const string key = "MarketAnalyzer_MarketTrend_SharedTrend|FundingLookbackMinutes";
+          string path = Path.Combine(directory, "settings.analyzer.json");
+          var form = Form(source);
+          Require(form[key].Single() == "");
+          Set(form, key, "721"); // Settlements need no alignment to the candle interval.
+          AnalyzerSettingsStore.Save(directory, form);
+          var saved = JsonConvert.DeserializeObject<AnalyzerSettingsWrapper>(File.ReadAllText(path)).AnalyzerSettings;
+          var trend = saved.MarketAnalyzer.MarketTrends.Single();
+          Require(trend.TrendMinutes == 60 && trend.FundingLookbackMinutes == 721);
+          var unchanged = Form(saved);
+          Require(unchanged[key].Single() == "721");
+          Equal(saved, AnalyzerSettingsForm.Apply(saved, unchanged));
+          unchanged.Remove(key);
+          Equal(saved, AnalyzerSettingsForm.Apply(saved, unchanged));
+          Set(unchanged, key, "");
+          AnalyzerSettingsStore.Save(directory, unchanged);
+          string clearedJson = File.ReadAllText(path);
+          Require(!clearedJson.Contains(nameof(MarketTrend.FundingLookbackMinutes)));
+          var cleared = JsonConvert.DeserializeObject<AnalyzerSettingsWrapper>(clearedJson).AnalyzerSettings;
+          Require(cleared.MarketAnalyzer.MarketTrends.Single().FundingLookbackMinutes == null);
+        });
+      });
+      Check("MarketTrend funding lookback rejects nonpositive, fractional and overflowing minutes", () =>
+      {
+        foreach (string invalid in new[] { "0", "-1", "2.5", "2147483648" })
+          Reject(form => Set(form, "MarketAnalyzer_MarketTrend_SharedTrend|FundingLookbackMinutes", invalid));
+      });
       Check("PT Data opens with seven days selected rather than all available history", () =>
       {
         var page = new Monitor.Pages.PTDataModel();
@@ -500,7 +542,7 @@ internal static class Program
     Fields(form, source.MarketAnalyzer, "MarketAnalyzer_", "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency", "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes");
     Set(form, "MarketAnalyzer_IncludedUnderlyingTypes", String.Join(", ", source.MarketAnalyzer.IncludedUnderlyingTypes));
     foreach (var trend in source.MarketAnalyzer.MarketTrends)
-      Fields(form, trend, "MarketAnalyzer_MarketTrend_" + Identity(trend.Name) + "|", "Name", "Platform", "TrendMinutes", "MaxMarkets", "TrendCurrency", "Metrics", "IgnoredMarkets", "AllowedMarkets", "TrendThreshold", "DisplayGraph", "DisplayOnMarketAnalyzerList", "ExcludeMainCurrency", "ATRPeriod", "VolumeExpansionLookback", "CorrelationLookback", "BreadthExtremeLookbackMinutes", "ATRPBreadthThreshold", "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "TopNVolumeCount");
+      Fields(form, trend, "MarketAnalyzer_MarketTrend_" + Identity(trend.Name) + "|", "Name", "Platform", "TrendMinutes", "FundingLookbackMinutes", "MaxMarkets", "TrendCurrency", "Metrics", "IgnoredMarkets", "AllowedMarkets", "TrendThreshold", "DisplayGraph", "DisplayOnMarketAnalyzerList", "ExcludeMainCurrency", "ATRPeriod", "VolumeExpansionLookback", "CorrelationLookback", "BreadthExtremeLookbackMinutes", "ATRPBreadthThreshold", "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "TopNVolumeCount");
     foreach (var setting in source.GlobalSettings)
     {
       string identity = Identity(setting.SettingName); string parent = "MarketAnalyzer_GlobalSetting_" + identity + "|";

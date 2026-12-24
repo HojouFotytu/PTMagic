@@ -109,6 +109,7 @@ namespace Core.MarketAnalyzer.MarketData
       {
         Name = analysis.MarketTrendName,
         TrendMinutes = analysis.TrendMinutes,
+        FundingLookbackMinutes = analysis.FundingLookbackMinutes,
         HistoryRequirements = analysis.HistoryRequirements.ToList(),
         ExpectedClosedCandleTimeUtc = analysis.ExpectedClosedCandleTimeUtc,
         GlobalReturnsEvaluated = analysis.GlobalReturnsEvaluated,

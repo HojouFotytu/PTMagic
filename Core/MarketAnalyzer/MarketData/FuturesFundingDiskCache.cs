@@ -27,7 +27,7 @@ namespace Core.MarketAnalyzer.MarketData
   public sealed class FuturesFundingDiskCache
   {
     private const int Magic = 0x464E4443;
-    private const int Version = 1;
+    private const int Version = 2;
     private const int EndMarker = 0x43444E46;
     private const int MaximumRows = 500000;
     private const int MaximumIntervals = 100000;
@@ -67,7 +67,8 @@ namespace Core.MarketAnalyzer.MarketData
         using (GZipStream gzip = new GZipStream(stream, CompressionMode.Decompress))
         using (BinaryReader reader = new BinaryReader(gzip, Encoding.UTF8))
         {
-          if (reader.ReadInt32() != Magic || reader.ReadInt32() != Version ||
+          int magic = reader.ReadInt32(), version = reader.ReadInt32();
+          if (magic != Magic || (version != 1 && version != Version) ||
             !String.Equals(reader.ReadString(), normalized, StringComparison.Ordinal))
             throw new InvalidDataException("Funding cache schema or symbol identity mismatch.");
 
@@ -120,10 +121,14 @@ namespace Core.MarketAnalyzer.MarketData
 
           if (reader.ReadInt32() != EndMarker || reader.BaseStream.ReadByte() != -1)
             throw new InvalidDataException("Funding cache has an invalid trailer.");
-        }
+          if (rows.Count == 0 && intervals.Count == 0)
+            throw new InvalidDataException("Funding cache contains no observations or verified coverage.");
 
-        if (rows.Count == 0 && intervals.Count == 0)
-          throw new InvalidDataException("Funding cache contains no observations or verified coverage.");
+          // V1 could retain proof of coverage before the earliest retained data.
+          // Keep its observations, but reverify the interval once: the file has
+          // no reliable cutoff to distinguish a pruned settlement from no event.
+          if (version == 1) intervals.Clear();
+        }
 
         return new FuturesFundingDiskSnapshot
         {

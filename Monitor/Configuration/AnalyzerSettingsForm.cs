@@ -60,7 +60,7 @@ namespace Monitor.Configuration
           "IgnoredMarkets", "AllowedMarkets", "TrendThreshold", "DisplayGraph", "DisplayOnMarketAnalyzerList",
           "ExcludeMainCurrency", "ATRPeriod", "VolumeExpansionLookback", "ATRPBreadthThreshold",
           "VolumeExpansionBreadthThreshold", "StrongVolumeExpansionThreshold", "TopNVolumeCount", "CorrelationLookback", "BreadthExtremeLookbackMinutes",
-          "ExtremePositiveFundingThreshold", "ExtremeNegativeFundingThreshold",
+          "FundingLookbackMinutes", "ExtremePositiveFundingThreshold", "ExtremeNegativeFundingThreshold",
           "StrongBuyerDominanceThreshold"
         });
         trends.Add(trend);
@@ -218,7 +218,11 @@ namespace Monitor.Configuration
         {
           if ((property.GetValue(target) as string ?? "") != value) property.SetValue(target, value);
         }
-        else if (property.PropertyType == typeof(int))
+        else if (property.PropertyType == typeof(int?) && String.IsNullOrWhiteSpace(value))
+        {
+          property.SetValue(target, null);
+        }
+        else if (property.PropertyType == typeof(int) || property.PropertyType == typeof(int?))
         {
           if (!Int32.TryParse(value, NumberStyles.Integer, Invariant, out int number))
             throw new InvalidOperationException("'" + field + "' must be a whole number.");

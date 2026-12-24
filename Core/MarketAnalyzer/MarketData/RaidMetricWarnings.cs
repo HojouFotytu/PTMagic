@@ -524,7 +524,9 @@ namespace Core.MarketAnalyzer.MarketData
             (!Contains(feature.InvalidReason, "Insufficient market coverage")
               && !String.IsNullOrWhiteSpace(feature.InvalidReason)
                 ? " Reason: " + NaturalReason(feature.InvalidReason) + "." : "") +
-            " Check the underlying metric history and missing or stale candles.";
+            (FuturesFundingFeatureEngine.IsSettledMetric(issue.Metric)
+              ? " Check verified regular settlements and FundingLookbackMinutes (defaults to TrendMinutes)."
+              : " Check the underlying metric history and missing or stale candles.");
         }
         else
         {

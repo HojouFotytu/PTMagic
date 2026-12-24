@@ -466,9 +466,8 @@ namespace Core.MarketAnalyzer.MarketData
     }
 
     /// <summary>
-    /// Opt-in and pinned Binance USD-M regular funding settlements. History
-    /// requirement is the longest user-enabled funding TrendMinutes, not 8h
-    /// or any independent cache retention setting.
+    /// Collect the longest enabled funding requirement, including any prior
+    /// observation needed for Delta, once for the selected symbols at the raid pin.
     /// </summary>
     public static async Task RefreshFundingAsync(PTMagicConfiguration configuration, LogHelper log,
       IReadOnlyDictionary<string, Market> recentMarkets = null, CancellationToken cancellationToken = default,
@@ -504,17 +503,7 @@ namespace Core.MarketAnalyzer.MarketData
       TimeSpan baseInterval = MarketTrendTimeframe.SourceInterval(
         configuration.AnalyzerSettings.MarketAnalyzer.CandleIntervalMinutes);
       var enabled = trends.Where(t => MarketTrendTimeframe.Incompatibility(t, baseInterval) == null).ToArray();
-      int horizon = FuturesFundingDataService.RequiredHorizonMinutes(enabled);
-      // A Delta funding comparison needs the preceding entire settlement window.
-      foreach (MarketTrend trend in enabled)
-      {
-        var prior = MarketTrendDeltaSelection.Select(trend, configuration.AnalyzerSettings);
-        foreach (string metric in prior.Where(ContextualMarketMetrics.IsFunding))
-          horizon = Math.Max(horizon, checked(trend.TrendMinutes + ContextualMarketMetrics.FundingHistoryMinutes(trend.TrendMinutes, metric)));
-        if (prior.Any(metric => FuturesFundingFeatureEngine.IsMetric(metric) ||
-          FuturesFundingFeatureEngine.IsGlobalMetric(metric)))
-          horizon = Math.Max(horizon, checked(trend.TrendMinutes * 2));
-      }
+      int horizon = FuturesFundingDataService.RequiredHorizonMinutes(enabled, configuration.AnalyzerSettings);
       if (horizon <= 0) return;
       var assets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       foreach (var trend in enabled)
@@ -850,6 +839,8 @@ namespace Core.MarketAnalyzer.MarketData
       log.DoLogInfo(
         "BinanceFutures analytics - MarketTrend '" + marketTrend.Name + "' (" + marketTrend.TrendMinutes +
         "m) metrics: " + (marketValues.Count == 0 ? "no global metrics" : String.Join(", ", marketValues)) +
+        (marketTrend.FundingLookbackMinutes.HasValue
+          ? "; settled funding lookback=" + marketTrend.SettledFundingMinutes + "m" : "") +
         "; asset metrics valid=" + validAssetValues + "/" + totalAssetValues +
         "; " + globalCoverage + "; " + assetCoverage +
         "; expected closed endpoint=" + analysis.ExpectedClosedCandleTimeUtc.ToString("O", CultureInfo.InvariantCulture) +
