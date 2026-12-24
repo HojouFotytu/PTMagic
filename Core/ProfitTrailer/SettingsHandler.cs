@@ -564,7 +564,7 @@ namespace Core.ProfitTrailer
           appliedSettingsStringList += sms.SettingName;
         }
 
-        newPropertyLines.Add("# " + marketPair + " - Current active settings: " + appliedSettingsStringList);
+        newPropertyLines.Add("# " + marketPair + ": " + appliedSettingsStringList);
 
         foreach (string settingProperty in properties.Keys)
         {

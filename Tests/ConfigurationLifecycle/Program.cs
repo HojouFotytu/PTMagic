@@ -1428,6 +1428,29 @@ internal static partial class Program
             && fixture.Bot.PairsLines.Contains("BTC_DCA_enabled = false"));
         }
       });
+      Check("SMS comments use compact market and setting names in PAIRS, DCA and INDICATORS", () =>
+      {
+        using var fixture = new Fixture();
+        var bot = fixture.Bot;
+        var settings = new List<SingleMarketSetting> { new SingleMarketSetting
+        {
+          SettingName = "SS07_RECOVERY_LEADER",
+          PairsProperties = { ["sell_only_mode_enabled"] = true },
+          DCAProperties = { ["DEFAULT_DCA_enabled"] = false },
+          IndicatorsProperties = { ["RSI_candle_period"] = 600 }
+        } };
+        bot.TriggeredSingleMarketSettings["BIOUSDT"] = settings;
+        SettingsHandler.CompileSingleMarketProperties(bot, new());
+        const string header = "# BIOUSDT: SS07_RECOVERY_LEADER";
+        Require(bot.PairsLines.TakeLast(2).SequenceEqual(new[] { header, "BIO_sell_only_mode_enabled = true" }));
+        Require(bot.DCALines.TakeLast(2).SequenceEqual(new[] { header, "BIO_DCA_enabled = false" }));
+        Require(bot.IndicatorsLines.TakeLast(2).SequenceEqual(new[] { header, "BIO_RSI_candle_period = 600" }));
+
+        settings.Add(new SingleMarketSetting { SettingName = "Protection" });
+        SettingsHandler.CompileSingleMarketProperties(bot, new());
+        foreach (var lines in new[] { bot.PairsLines, bot.DCALines, bot.IndicatorsLines })
+          Require(lines.Single(line => line.StartsWith("# BIOUSDT")) == header + ", Protection");
+      });
       Check("last SMS removal on clean rebuilt properties still sends removal", () =>
       {
         using var fixture = new Fixture(); fixture.Bot.MarketList = new List<string> { "BTCUSDT" }; fixture.RecentVolume(100);
