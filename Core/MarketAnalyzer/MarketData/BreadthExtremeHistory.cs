@@ -54,7 +54,7 @@ namespace Core.MarketAnalyzer.MarketData
       or BreadthStrengtheningCount or BreadthWeakeningCount;
 
     private sealed record Motion(string Identity, long Close, double Level, double? Change, double? Acceleration, int Run,
-      Motion Anchor = null, List<Point> Tail = null);
+      Motion Anchor = null, List<Point> Tail = null, Motion Previous = null, bool KeepsPrevious = false);
 
     internal void PublishMotion(MarketTrend trend, string exchange, string quote, TimeSpan interval,
       DateTimeOffset endpoint, FeatureValueSnapshot source, IEnumerable<string> constituents,
@@ -88,6 +88,14 @@ namespace Core.MarketAnalyzer.MarketData
             prior = null;
             replay = null;
           }
+          if (prior?.Close == close && prior.Level != value && prior.KeepsPrevious)
+          {
+            // The exchange corrected a candle of this endpoint after its first
+            // read. Replace the last observation and keep the earlier run. A
+            // membership change at this endpoint stays a break.
+            if (prior.Previous == null && prior.Change == null && prior.Tail == null) replay = null;
+            prior = prior.Previous;
+          }
           bool retry = prior?.Close == close && prior.Level == value && prior.Tail != null && replay != null;
           if (prior != null && prior.Close >= close && !retry)
           {
@@ -106,7 +114,7 @@ namespace Core.MarketAnalyzer.MarketData
             // Keep the last confirmed run and the observed suffix until the
             // gap is repaired or a tie/reversal makes earlier motion irrelevant.
             Motion anchor = prior?.Tail == null ? prior : prior.Anchor;
-            var tail = prior?.Tail ?? new List<Point>();
+            var tail = prior?.Tail?.ToList() ?? new List<Point>();
             if (!retry) tail.Add(new Point(close, value));
             var missing = new Stack<Point>();
             int index = tail.Count - 1;
@@ -138,6 +146,7 @@ namespace Core.MarketAnalyzer.MarketData
               if (tail.Count > source.SampleCount + 2) tail.RemoveRange(0, tail.Count - 2);
               next = next with { Anchor = anchor, Tail = tail };
             }
+            next = next with { Previous = retry ? prior.Previous : prior == null ? null : prior with { Previous = null }, KeepsPrevious = !retry || prior.KeepsPrevious };
             File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(next));
             File.Move(path + ".tmp", path, true);
             state = next;
