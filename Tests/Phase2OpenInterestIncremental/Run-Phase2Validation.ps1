@@ -1,4 +1,4 @@
-# PTMagic 2.10: offline validation of retained metrics and funding (D-053).
+# PTMagic 3.0: offline validation of retained metrics and funding (D-053).
 # Existing script path retained for compatibility with local validation commands.
 # No configured runtime, ProfitTrailer writes, or browser acceptance.
 $ErrorActionPreference = "Stop"

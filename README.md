@@ -4,11 +4,11 @@ PTMagic analyzes exchange data, selects a Global setting and applies per-market 
 
 [Wiki](https://github.com/PTMagicians/PT-Magic/wiki) · [Releases](https://github.com/PTMagicians/PTMagic/releases)
 
-## PTMagic 2.10 development
+## PTMagic 3.0 development
 
 - [Developer guide](_Development/README.md) · Build the solution and run offline checks.
 - [Architecture](_Development/ARCHITECTURE.md) · Trace a decision from market data to ProfitTrailer.
-- [Changelog](CHANGELOG-2.10.md) · Review implemented changes and compatibility notes.
+- [Changelog](CHANGELOG-3.0.md) · Review implemented changes and compatibility notes.
 - [December 17 handoff](_Development/handoffs/2026-12-17-ptm210-development.md) · See proposed priorities and acceptance tests.
 - [Project history](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs) · Look up earlier roadmaps, decisions and handoffs.
 

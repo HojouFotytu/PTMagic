@@ -1076,7 +1076,7 @@ namespace Core.Main
               this.LastRuntimeSummary = new Summary();
               this._raidMetricWarnings.Reset();
               this.LastRuntimeSummary.LastRuntime = this.LastRuntime;
-              this.LastRuntimeSummary.Version = this.CurrentVersion.Major.ToString() + "." + this.CurrentVersion.Minor.ToString() + "." + this.CurrentVersion.Build.ToString();
+              this.LastRuntimeSummary.Version = this.CurrentVersion.ToString(3);
               this.LastRuntimeSummary.SourceRevision = BuildIdentity.SourceRevision;
               this.Log.DoLogInfo("Source revision: " + BuildIdentity.SourceRevision);
 
@@ -3193,7 +3193,7 @@ namespace Core.Main
           ? JsonConvert.DeserializeObject<Summary>(File.ReadAllText(path)) ?? new Summary() : new Summary();
         summary.LastRuntime = this.LastRuntime;
         summary.LastRuntimeSeconds = (int)Math.Max(0, Math.Ceiling((DateTime.UtcNow - this.LastRuntime).TotalSeconds));
-        summary.Version = this.CurrentVersion?.ToString() ?? "";
+        summary.Version = this.CurrentVersion?.ToString(3) ?? "";
         summary.SourceRevision = BuildIdentity.SourceRevision;
         summary.CurrentGlobalSetting = this.ActiveSetting;
         summary.DesiredGlobalSettingName = _desiredGlobalSettingName;
@@ -3281,7 +3281,7 @@ namespace Core.Main
         DecisionHistoryRecord record = new DecisionHistoryRecord
         {
           RaidId = _raidId, StartedAtUtc = new DateTimeOffset(DateTime.SpecifyKind(this.LastRuntime, DateTimeKind.Utc)),
-          RecordedAtUtc = DateTimeOffset.UtcNow, ApplicationVersion = this.CurrentVersion?.ToString() ?? "",
+          RecordedAtUtc = DateTimeOffset.UtcNow, ApplicationVersion = this.CurrentVersion?.ToString(3) ?? "",
           SourceRevision = BuildIdentity.SourceRevision, Exchange = app.Exchange,
           ConfigurationHash = ConfigurationPayload.Hash(JsonConvert.SerializeObject(new
           {

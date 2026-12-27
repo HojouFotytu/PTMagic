@@ -14,6 +14,7 @@ internal static class Program
 {
   private static int _passed;
   private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+  private static readonly Version ReleaseVersion = typeof(BuildIdentity).Assembly.GetName().Version!;
 
   private static int Main()
   {
@@ -33,6 +34,19 @@ internal static class Program
           System.Globalization.CultureInfo.InvariantCulture, out long embeddedSeconds));
         Require(BuildIdentity.CommitBuildNumber == BuildIdentity.FormatCommitBuildNumber(embeddedSeconds));
         Require(System.Text.RegularExpressions.Regex.IsMatch(BuildIdentity.CommitBuildNumber, @"^[0-9]{12}$"));
+      });
+      Run("failed raid summary and history use the same three-part release version", directory =>
+      {
+        WithRaid(directory, magic =>
+        {
+          Invoke(magic, "PersistFailedRaidSummary");
+          Invoke(magic, "RecordDecisionHistory", "InvalidOperationException");
+          string data = Path.Combine(directory, "_data");
+          var summary = JObject.Parse(File.ReadAllText(Path.Combine(data, "LastRuntimeSummary.json")));
+          var record = Read(Directory.GetFiles(Path.Combine(data, "DecisionHistory"), "*.jsonl.gz").Single()).Single();
+          Require((string?)summary["Version"] == ReleaseVersion.ToString(3));
+          Require(record.ApplicationVersion == ReleaseVersion.ToString(3));
+        });
       });
       Run("decision history preserves optional funding lookbacks", directory =>
       {
@@ -345,7 +359,7 @@ internal static class Program
   private static DecisionHistoryRecord Record(string id) => new()
   {
     RaidId = id, StartedAtUtc = Now.AddSeconds(-10), RecordedAtUtc = Now,
-    ApplicationVersion = "2.10.0", SourceRevision = BuildIdentity.SourceRevision,
+    ApplicationVersion = ReleaseVersion.ToString(3), SourceRevision = BuildIdentity.SourceRevision,
     Exchange = "BinanceFutures", DeliveryStatus = "Deferred"
   };
   private static DecisionMetricInput[] LargeInputs(int length) => new[]
@@ -362,7 +376,7 @@ internal static class Program
   }
   private static void Run(string name, Action<string> test)
   {
-    string directory = Path.Combine(Path.GetTempPath(), "ptm210-history-" + Guid.NewGuid().ToString("N"));
+    string directory = Path.Combine(Path.GetTempPath(), "ptm-history-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(directory);
     try { test(directory); _passed++; Console.WriteLine("PASS " + name); }
     finally { Directory.Delete(directory, true); }
@@ -388,7 +402,7 @@ internal static class Program
       var magic = new Core.Main.PTMagic(new LogHelper(NullLogger<LogHelper>.Instance))
       {
         PTMagicConfiguration = new PTMagicConfiguration(directory), LastRuntime = Now.UtcDateTime,
-        CurrentVersion = new Version(2, 10, 0), LastRuntimeSummary = new Summary()
+        CurrentVersion = ReleaseVersion, LastRuntimeSummary = new Summary()
       };
       Set(magic, "_raidId", "fixture-raid");
       action(magic);

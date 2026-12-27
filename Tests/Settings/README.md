@@ -1,4 +1,4 @@
-# PTMagic 2.10 — 45-metric multi-trend diagnostic analyzer
+# PTMagic 3.0 — 45-metric multi-trend diagnostic analyzer
 
 ## November 22 — v2.6.4 GlobalSetting Delta regression fix (new runtime evidence PENDING)
 
@@ -55,7 +55,7 @@ The TestMode-only analyzer fixture advances to **v2.5.0** and selects **PricePat
 
 ## Current analytical-development authority — November 19, 2026
 
-The [November 19 metric reassessment](../../CHANGELOG-2.10.md#november-19-2026--trading-need-first-metric-reassessment-documentation-only-design-authority) supersedes metric-development quotas and any assumption that the **96-hour setting in this diagnostic file** constrains future justified measurements. Development must proceed from trading need, analytical requirement, existing coverage, justified missing measurement, data requirements, acquisition feasibility and implementation, in that order. This fixture remains a **technical multi-metric diagnostic**, not a recommended live strategy or proof that all 43 registered metrics improve trading outcomes.
+The [November 19 metric reassessment](../../CHANGELOG-3.0.md#november-19-2026--trading-need-first-metric-reassessment-documentation-only-design-authority) supersedes metric-development quotas and any assumption that the **96-hour setting in this diagnostic file** constrains future justified measurements. Development must proceed from trading need, analytical requirement, existing coverage, justified missing measurement, data requirements, acquisition feasibility and implementation, in that order. This fixture remains a **technical multi-metric diagnostic**, not a recommended live strategy or proof that all 43 registered metrics improve trading outcomes.
 
 **Current source correction:** `4bbe299e` changed the four global Phase 3 price/flow `VolumeShare` measurements to **at least 90% observed fixed-cohort coverage**, replacing the original 100% gate. Verified zero-trade markets count as observed with zero quote volume; missing markets count against coverage and never become fabricated zero. The denominator uses only verified traded turnover, so 90–99% market-count coverage does not ensure equivalent full-population volume coverage. Other strict-completeness metrics are unchanged. Any **100%** requirements below refer to the historical `24d70402` deployment, not the current runtime policy.
 

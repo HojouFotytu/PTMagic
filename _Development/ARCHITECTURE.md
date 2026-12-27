@@ -1,4 +1,4 @@
-# PTMagic 2.10 architecture
+# PTMagic 3.0 architecture
 
 [PTMagic](../PTMagic/Program.cs) starts the Analyzer. [Core](../Core/Main/PTMagic.cs) owns the analysis cycle, called a raid. [Monitor](../Monitor/Program.cs) runs separately and uses the same instance directory to show results and edit settings.
 

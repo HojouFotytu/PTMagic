@@ -1,5 +1,5 @@
-// TEST-ONLY PTMagic 2.10 comprehensive 45-metric analyzer. Use isolated TestMode only; never live trading.
-// SetIdentity = PTM2.10-45-METRIC-MULTITREND-DIAGNOSTIC
+// TEST-ONLY PTMagic 3.0 comprehensive 45-metric analyzer. Use isolated TestMode only; never live trading.
+// SetIdentity = PTM3.0-45-METRIC-MULTITREND-DIAGNOSTIC
 // SetVersion = 2.6.4
 // SetDate = 2026-11-22
 // DescriptiveName = 2.6.4; raid banner = 2.6.4 RAID SUMMARY #N

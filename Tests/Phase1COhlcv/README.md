@@ -18,7 +18,7 @@ The current `Tests/Phase1COhlcv/Program.cs` calls **22 focused test groups**, in
 
 Current `4bbe299e` semantics for the four **Phase 3 global flow-price volume-share** metrics: at least **90%** of the frozen eligible market population observed, including source-verified no-trade assets as observed zero-volume periods. Other missing/invalid assets count against coverage and are excluded from numerator/denominator. The denominator consists of valid traded quote turnover and must be positive; a 90–99% observed subset can differ from the full cohort. The older 100% Phase 3 rule in the previous 20/20 test description is historical. Existing strict 100% quote-volume concentration requirements remain separate and unchanged.
 
-The [trading-need-first assessment](../../CHANGELOG-2.10.md#november-19-2026--trading-need-first-metric-reassessment-documentation-only-design-authority) is analytical guidance, not an implemented extra metric or change to the test contract. Current `StoreDataMaxHours=96` diagnostic retention is not a permanent analytical limit; source history must follow justified metric needs.
+The [trading-need-first assessment](../../CHANGELOG-3.0.md#november-19-2026--trading-need-first-metric-reassessment-documentation-only-design-authority) is analytical guidance, not an implemented extra metric or change to the test contract. Current `StoreDataMaxHours=96` diagnostic retention is not a permanent analytical limit; source history must follow justified metric needs.
 
 ## Current Phase 3 / taker diagnostics status — November 17, 2026
 

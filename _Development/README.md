@@ -1,6 +1,8 @@
-# Developing PTMagic 2.10
+# Developing PTMagic 3.0
 
 Use the **.NET 10 SDK** on `phase1/market-data-foundation`. Run these PowerShell commands from the repository root. The solution builds Core, PTMagic and Monitor together.
+
+The release version for PTMagic, Core and Monitor is set in [Directory.Build.props](../Directory.Build.props). The build number comes from the Git commit timestamp in Korea Standard Time.
 
 ## Build and test offline
 

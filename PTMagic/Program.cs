@@ -5,10 +5,6 @@ using System.Reflection;
 using Core.Helper;
 using Microsoft.Extensions.DependencyInjection;
 
-
-[assembly: AssemblyVersion("2.10.0")]
-[assembly: AssemblyProduct("PT Magic")]
-
 namespace PTMagic
 {
   class ProgramT

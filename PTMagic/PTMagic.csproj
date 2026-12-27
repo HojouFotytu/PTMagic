@@ -6,7 +6,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <Product>PT Magic</Product>
     <Deterministic>False</Deterministic>
     <RunWorkingDirectory>$(MSBuildStartupDirectory)/PTMagic</RunWorkingDirectory>
   </PropertyGroup>
