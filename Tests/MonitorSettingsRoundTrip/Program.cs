@@ -71,8 +71,52 @@ internal static class Program
         Require(page.FormatMetric(age, Value(115)) == "115 min" && page.FormatMetric(age, Value(120)) == "120 min");
         Require(page.FormatMetric(low, Value(55)) == "55 min" && page.FormatMetric(low, Value(60)) == "60 min");
         Require(page.FormatMetric(high, Value(10085)) == "10085 min");
+        Require(page.FormatMetric(MarketTrendMetrics.BreadthDistanceFromHigh, Value(-2.75)) == "-2.75 pp");
+        Require(page.FormatMetric(MarketTrendMetrics.BreadthDistanceFromLow, Value(1.25)) == "1.25 pp");
         Require(page.FormatMetric(low, new FeatureValueSnapshot()) == "--");
         Require(page.GlobalMetricGroups.Any(group => group.Metrics.SequenceEqual(new[] { direction, age, low, high })));
+      });
+      Check("Market Analyzer gives every market-wide metric one named column of at most four lines", () =>
+      {
+        var page = new Monitor.Pages.MarketAnalyzerModel();
+        var trend = new MarketTrendAnalyticsMonitorTrend { Name = "M5" };
+        page.Analytics.Trends.Add(trend.Name, trend);
+        foreach (string name in MarketTrendMetrics.Names)
+        {
+          if (MarketTrendMetrics.TryGetScope(name, out var scope) && scope != MarketTrendMetricScope.Asset)
+            trend.MarketMetrics.Add(name, new FeatureValueSnapshot());
+        }
+
+        var groups = page.DisplayedGlobalMetricGroups;
+        Require(groups.All(group => !group.Heading.StartsWith("Other", StringComparison.OrdinalIgnoreCase)
+          && group.Metrics.Count is > 0 and <= 4));
+        Require(groups.Select(group => group.Heading).Distinct(StringComparer.OrdinalIgnoreCase).Count() == groups.Count);
+        Require(groups.SelectMany(group => group.Metrics).Order().SequenceEqual(trend.MarketMetrics.Keys.Order()));
+        foreach (var group in groups)
+        {
+          var labels = group.Metrics.Select(page.GlobalMetricSubheading);
+          Require(labels.All(label => !String.IsNullOrWhiteSpace(label)) && labels.Distinct().Count() == group.Metrics.Count);
+        }
+      });
+      Check("Market Analyzer keeps sparse trends aligned and splits unknown metrics into short columns", () =>
+      {
+        var page = new Monitor.Pages.MarketAnalyzerModel();
+        var first = new MarketTrendAnalyticsMonitorTrend { Name = "M5" };
+        var second = new MarketTrendAnalyticsMonitorTrend { Name = "H1" };
+        page.Analytics.Trends.Add(first.Name, first);
+        page.Analytics.Trends.Add(second.Name, second);
+        first.MarketMetrics.Add(MarketTrendMetrics.Breadth, new FeatureValueSnapshot());
+        second.MarketMetrics.Add(MarketTrendMetrics.Breadth, new FeatureValueSnapshot());
+        second.MarketMetrics.Add(MarketTrendMetrics.BreadthAcceleration, new FeatureValueSnapshot());
+        var extra = Enumerable.Range(1, 25).Select(i => $"Future{i:00}").ToArray();
+        foreach (string name in extra.Reverse())
+          first.MarketMetrics.Add(name, new FeatureValueSnapshot());
+
+        var groups = page.DisplayedGlobalMetricGroups;
+        Require(groups.All(group => group.Metrics.Count is > 0 and <= 4));
+        Require(groups.SelectMany(group => group.Metrics).SequenceEqual(
+          new[] { MarketTrendMetrics.Breadth, MarketTrendMetrics.BreadthAcceleration }.Concat(extra)));
+        Require(page.FormatMetric(extra[0], page.GetGlobalMetric(second, extra[0])) == "--");
       });
       Check("MarketTrend editor saves a custom breadth lookback and preserves the default", () =>
       {

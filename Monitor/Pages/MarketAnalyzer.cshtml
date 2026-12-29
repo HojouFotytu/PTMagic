@@ -38,6 +38,14 @@
       text-align: center !important;
       vertical-align: middle !important;
     }
+    .market-wide-grouped .market-wide-trend {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background-color: #36404a;
+      box-shadow: 1px 0 #4c5a67;
+      white-space: nowrap;
+    }
     .market-wide-grouped th.market-wide-group,
     .market-wide-grouped td.market-wide-group {
       min-width: 145px;
@@ -325,7 +333,7 @@ else
               <table class="table table-sm m-b-0 market-wide-grouped">
                 <thead>
                   <tr class="market-wide-group-titles">
-                    <th rowspan="2" scope="col">Trend</th>
+                    <th rowspan="2" scope="col" class="market-wide-trend">Trend</th>
                     <th rowspan="2" scope="col">Timeframe</th>
                     <th rowspan="2" scope="col">Markets</th>
                     @foreach (MarketAnalyzerModel.GlobalMetricGroup group in availableGroups)
@@ -353,7 +361,7 @@ else
                   @foreach (Core.MarketAnalyzer.MarketData.MarketTrendAnalyticsMonitorTrend trend in analyticsTrends)
                   {
                     <tr>
-                      <td>@Core.Helper.SystemHelper.SplitCamelCase(trend.Name)</td>
+                      <td class="market-wide-trend">@Core.Helper.SystemHelper.SplitCamelCase(trend.Name)</td>
                       <td>@Model.FormatTimeframe(trend.TrendMinutes)</td>
                       <td>@(trend.GlobalSymbols?.Count ?? 0)</td>
                       @foreach (MarketAnalyzerModel.GlobalMetricGroup group in availableGroups)
@@ -362,7 +370,7 @@ else
                           @foreach (string metric in group.Metrics)
                           {
                             Core.MarketAnalyzer.MarketData.FeatureValueSnapshot feature = Model.GetGlobalMetric(trend, metric);
-                            <div class="market-wide-group-line @Model.GlobalMetricColorClass(metric, feature)" data-toggle="tooltip" data-placement="top" title="@Model.GlobalFeatureTooltip(trend, metric, feature)">
+                            <div class="market-wide-group-line @Model.GlobalMetricColorClass(metric, feature)" data-toggle="tooltip" data-placement="top" title="@metric — @Model.GlobalFeatureTooltip(trend, metric, feature)">
                               @Model.FormatMetric(metric, feature)
                             </div>
                           }

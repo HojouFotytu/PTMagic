@@ -139,38 +139,160 @@ namespace Monitor.Pages
       }
     }
 
-    public IReadOnlyList<GlobalMetricGroup> GlobalMetricGroups { get; } = new[]
-    {
-      new GlobalMetricGroup("Price Direction",
-        MarketTrendMetrics.PriceTrend, MarketTrendMetrics.MedianPriceTrend,
-        MarketTrendMetrics.MeanMedianSpread),
-      new GlobalMetricGroup("Path Quality",
-        MarketTrendMetrics.MedianPricePathEfficiency),
-      new GlobalMetricGroup("Market Structure",
-        MarketTrendMetrics.Breadth, MarketTrendMetrics.Dispersion,
-        MarketTrendMetrics.Concentration),
-      new GlobalMetricGroup("Breadth Extremes",
-        MarketTrendMetrics.BreadthExtremeDirection, MarketTrendMetrics.BreadthExtremeAgeMinutes,
-        MarketTrendMetrics.BreadthLowAgeMinutes, MarketTrendMetrics.BreadthHighAgeMinutes),
-      new GlobalMetricGroup("Volatility",
-        MarketTrendMetrics.MedianATRP, MarketTrendMetrics.VolatilityBreadth),
-      new GlobalMetricGroup("Volume Expansion",
-        MarketTrendMetrics.MedianVolumeExpansion, MarketTrendMetrics.VolumeExpansionBreadth,
-        MarketTrendMetrics.StrongVolumeExpansionBreadth),
-      new GlobalMetricGroup("Volume Concentration",
-        MarketTrendMetrics.VolumeConcentration, MarketTrendMetrics.TopNVolumeShare),
-      new GlobalMetricGroup("BTC / ETH Volume Share",
-        MarketTrendMetrics.BTCVolumeShare, MarketTrendMetrics.BTCETHVolumeShare),
-      new GlobalMetricGroup("BTC Correlation",
-        MarketTrendMetrics.MeanCorrelationToBTC, MarketTrendMetrics.MedianCorrelationToBTC),
-      new GlobalMetricGroup("Funding",
-        MarketTrendMetrics.MedianFundingRate, MarketTrendMetrics.PositiveFundingBreadth,
-        MarketTrendMetrics.NegativeFundingBreadth, MarketTrendMetrics.ExtremePositiveFundingBreadth,
-        MarketTrendMetrics.ExtremeNegativeFundingBreadth),
-      new GlobalMetricGroup("Taker Flow",
-        MarketTrendMetrics.MedianTakerBuyRatio, MarketTrendMetrics.BuyerDominanceBreadth,
-        MarketTrendMetrics.StrongBuyerDominanceBreadth, MarketTrendMetrics.TakerImbalanceDispersion)
-    };
+    // Every line in a group adds a line to each trend row. Keep the label next
+    // to its metric so the headings and values always follow the same order.
+    private const int MaxMetricsPerColumn = 4;
+    private static readonly (string Heading, (string Metric, string Label)[] Lines)[] GlobalMetricLayout =
+    [
+      ("Price Direction", [
+        (MarketTrendMetrics.PriceTrend, "Mean return"),
+        (MarketTrendMetrics.MedianPriceTrend, "Median return"),
+        (MarketTrendMetrics.MeanMedianSpread, "Mean–median spread")
+      ]),
+      ("Path Efficiency", [
+        (MarketTrendMetrics.MedianPricePathEfficiency, "Median efficiency"),
+        (MarketTrendMetrics.MedianPricePathEfficiencyPercentile, "Median percentile"),
+        (MarketTrendMetrics.MedianPricePathEfficiencyChangePercentile, "Change percentile")
+      ]),
+      ("Market Structure", [
+        (MarketTrendMetrics.Breadth, "Breadth"),
+        (MarketTrendMetrics.Dispersion, "Dispersion"),
+        (MarketTrendMetrics.Concentration, "Top 10 advantage")
+      ]),
+      ("Ranked Breadth", [
+        (MarketTrendMetrics.Top50Breadth, "Top 50"),
+        (MarketTrendMetrics.Top75Breadth, "Top 75"),
+        (MarketTrendMetrics.Top100Breadth, "Top 100")
+      ]),
+      ("Breadth Changes", [
+        (MarketTrendMetrics.BreadthAcceleration, "Acceleration"),
+        (MarketTrendMetrics.BreadthStrengtheningCount, "Consecutive rises"),
+        (MarketTrendMetrics.BreadthWeakeningCount, "Consecutive falls"),
+        (MarketTrendMetrics.BreadthChangePercentile, "Change percentile")
+      ]),
+      ("Breadth Extremes", [
+        (MarketTrendMetrics.BreadthExtremeDirection, "Latest extreme"),
+        (MarketTrendMetrics.BreadthExtremeAgeMinutes, "Extreme age"),
+        (MarketTrendMetrics.BreadthLowAgeMinutes, "Low age"),
+        (MarketTrendMetrics.BreadthHighAgeMinutes, "High age")
+      ]),
+      ("Breadth Distance", [
+        (MarketTrendMetrics.BreadthDistanceFromHigh, "From high"),
+        (MarketTrendMetrics.BreadthDistanceFromLow, "From low")
+      ]),
+      ("Volatility", [
+        (MarketTrendMetrics.MedianATRP, "Median ATRP"),
+        (MarketTrendMetrics.VolatilityBreadth, "Volatility breadth"),
+        (MarketTrendMetrics.MedianATRPRatioToPrior, "ATRP vs prior")
+      ]),
+      ("Returns in ATR", [
+        (MarketTrendMetrics.MedianReturnInATR, "Median return"),
+        (MarketTrendMetrics.MedianReturnInPriorATR, "In prior ATR"),
+        (MarketTrendMetrics.PreviousMedianReturnInPriorATR, "Previous in prior ATR"),
+        (MarketTrendMetrics.MarketReversalStrength, "Reversal strength")
+      ]),
+      ("Drawdown", [
+        (MarketTrendMetrics.DrawdownSizeInATR, "Size in ATR"),
+        (MarketTrendMetrics.DrawdownRecoveryPercent, "Recovery"),
+        (MarketTrendMetrics.DrawdownParticipationRecoveryPercent, "Participation recovery")
+      ]),
+      ("Rally", [
+        (MarketTrendMetrics.RallySizeInATR, "Size in ATR"),
+        (MarketTrendMetrics.RallyRetracementPercent, "Retracement"),
+        (MarketTrendMetrics.RallyParticipationReversalPercent, "Participation reversal")
+      ]),
+      ("Leader Overlap", [
+        (MarketTrendMetrics.DrawdownLeaderOverlapPercent, "Drawdown"),
+        (MarketTrendMetrics.DrawdownLeaderOverlapExcess, "Drawdown excess"),
+        (MarketTrendMetrics.RallyLeaderOverlapPercent, "Rally"),
+        (MarketTrendMetrics.RallyLeaderOverlapExcess, "Rally excess")
+      ]),
+      ("Volume Expansion", [
+        (MarketTrendMetrics.MedianVolumeExpansion, "Median expansion"),
+        (MarketTrendMetrics.VolumeExpansionBreadth, "Expansion breadth"),
+        (MarketTrendMetrics.StrongVolumeExpansionBreadth, "Strong breadth"),
+        (ContextualMarketMetrics.MeanVolumeExpansionExcess, "Mean excess")
+      ]),
+      ("Volume Percentiles", [
+        (MarketTrendMetrics.MedianVolumeExpansionPercentile, "Median expansion"),
+        (MarketTrendMetrics.VolumeExpansionBreadthChangePercentile, "Breadth change")
+      ]),
+      ("Trade Activity", [
+        (MarketTrendMetrics.MedianTradeCountExpansion, "Median count expansion"),
+        (MarketTrendMetrics.MedianAverageTradeSizeChange, "Median size change")
+      ]),
+      ("Volume Distribution", [
+        (MarketTrendMetrics.VolumeConcentration, "Volume HHI"),
+        (MarketTrendMetrics.TopNVolumeShare, "Top N share"),
+        (MarketTrendMetrics.BTCVolumeShare, "BTC share"),
+        (MarketTrendMetrics.BTCETHVolumeShare, "BTC + ETH share")
+      ]),
+      ("Volume HHI Extremes", [
+        (MarketTrendMetrics.VolumeConcentrationHighAgeMinutes, "High age"),
+        (MarketTrendMetrics.VolumeConcentrationLowAgeMinutes, "Low age"),
+        (MarketTrendMetrics.VolumeConcentrationDistanceFromHigh, "From high"),
+        (MarketTrendMetrics.VolumeConcentrationDistanceFromLow, "From low")
+      ]),
+      ("Top N Share Extremes", [
+        (MarketTrendMetrics.TopNVolumeShareHighAgeMinutes, "High age"),
+        (MarketTrendMetrics.TopNVolumeShareLowAgeMinutes, "Low age"),
+        (MarketTrendMetrics.TopNVolumeShareDistanceFromHigh, "From high"),
+        (MarketTrendMetrics.TopNVolumeShareDistanceFromLow, "From low")
+      ]),
+      ("BTC Correlation", [
+        (MarketTrendMetrics.MeanCorrelationToBTC, "Mean"),
+        (MarketTrendMetrics.MedianCorrelationToBTC, "Median"),
+        (MarketTrendMetrics.MedianCorrelationToBTCPercentile, "Median percentile"),
+        (MarketTrendMetrics.MedianCorrelationToBTCChangePercentile, "Change percentile")
+      ]),
+      ("Funding Rates", [
+        (MarketTrendMetrics.MedianFundingRate, "Median rate"),
+        (ContextualMarketMetrics.MedianFundingRateVsHistory, "Median vs history"),
+        (ContextualMarketMetrics.MedianProjectedFundingCostInPriorATR, "Projected cost in prior ATR")
+      ]),
+      ("Funding Breadth", [
+        (MarketTrendMetrics.PositiveFundingBreadth, "Positive"),
+        (MarketTrendMetrics.NegativeFundingBreadth, "Negative"),
+        (MarketTrendMetrics.ExtremePositiveFundingBreadth, "Extreme positive"),
+        (MarketTrendMetrics.ExtremeNegativeFundingBreadth, "Extreme negative")
+      ]),
+      ("Funding Pressure", [
+        (ContextualMarketMetrics.PositiveFundingPressure, "Positive"),
+        (ContextualMarketMetrics.NegativeFundingPressure, "Negative")
+      ]),
+      ("Taker Flow", [
+        (MarketTrendMetrics.MedianTakerBuyRatio, "Median buy ratio"),
+        (MarketTrendMetrics.BuyerDominanceBreadth, "Buyer breadth"),
+        (MarketTrendMetrics.StrongBuyerDominanceBreadth, "Strong buyer breadth"),
+        (MarketTrendMetrics.TakerImbalanceDispersion, "Imbalance dispersion")
+      ]),
+      ("Flow Pressure", [
+        (ContextualMarketMetrics.BuyingPressureOnAdvances, "Buying on advances"),
+        (ContextualMarketMetrics.BuyingPressureOnDeclines, "Buying on declines"),
+        (ContextualMarketMetrics.MeanBuyerImbalanceExcess, "Mean buyer excess"),
+        (ContextualMarketMetrics.NetConfirmedFlowPressure, "Net confirmed")
+      ]),
+      ("Flow Volume Share", [
+        (MarketTrendMetrics.BuyerFlowPriceConfirmationVolumeShare, "Buyer confirmation"),
+        (MarketTrendMetrics.SellerFlowPriceConfirmationVolumeShare, "Seller confirmation"),
+        (MarketTrendMetrics.BuyerFlowPriceDivergenceVolumeShare, "Buyer divergence"),
+        (MarketTrendMetrics.SellerFlowPriceDivergenceVolumeShare, "Seller divergence")
+      ]),
+      ("Flow Percentiles", [
+        (MarketTrendMetrics.BuyerFlowPriceConfirmationVolumeSharePercentile, "Buyer confirmation"),
+        (MarketTrendMetrics.SellerFlowPriceConfirmationVolumeSharePercentile, "Seller confirmation")
+      ])
+    ];
+
+    private static readonly GlobalMetricGroup[] MetricGroups = GlobalMetricLayout
+      .Select(group => new GlobalMetricGroup(group.Heading, group.Lines.Select(line => line.Metric).ToArray()))
+      .ToArray();
+
+    private static readonly Dictionary<string, string> GlobalMetricLabels = GlobalMetricLayout
+      .SelectMany(group => group.Lines)
+      .ToDictionary(line => line.Metric, line => line.Label, StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<GlobalMetricGroup> GlobalMetricGroups => MetricGroups;
 
     // Show only metrics actually published in at least one trend. Keep known
     // semantic group headings and include future/unknown published metric names
@@ -192,13 +314,16 @@ namespace Monitor.Pages
           .Select(group => new GlobalMetricGroup(group.Heading,
             group.Metrics.Where(published.Contains).ToArray()))
           .Where(group => group.Metrics.Count > 0).ToList();
-        HashSet<string> categorized = new HashSet<string>(
-          GlobalMetricGroups.SelectMany(group => group.Metrics),
-          StringComparer.OrdinalIgnoreCase);
-        string[] other = published.Where(metric => !categorized.Contains(metric))
+
+        // A newer Core may publish names this Monitor does not know yet.
+        string[] other = published.Where(metric => !GlobalMetricLabels.ContainsKey(metric))
           .OrderBy(metric => metric, StringComparer.OrdinalIgnoreCase).ToArray();
-        if (other.Length > 0)
-          groups.Add(new GlobalMetricGroup("Other", other));
+        int part = 1;
+        foreach (string[] chunk in other.Chunk(MaxMetricsPerColumn))
+        {
+          string heading = other.Length <= MaxMetricsPerColumn ? "Other" : "Other " + part++;
+          groups.Add(new GlobalMetricGroup(heading, chunk));
+        }
         return groups;
       }
     }
@@ -422,7 +547,8 @@ namespace Monitor.Pages
 
       if (metric == MarketTrendMetrics.BreadthExtremeDirection)
         return feature.Value.Value > 0 ? "High" : feature.Value.Value < 0 ? "Low" : "None";
-      if (BreadthExtremeHistory.IsMetric(metric))
+      if (metric is MarketTrendMetrics.BreadthExtremeAgeMinutes or MarketTrendMetrics.BreadthLowAgeMinutes
+          or MarketTrendMetrics.BreadthHighAgeMinutes)
         return feature.Value.Value.ToString("0", CultureInfo.InvariantCulture) + " min";
       if (metric == MarketTrendMetrics.MedianFundingRate)
       {
@@ -526,17 +652,7 @@ namespace Monitor.Pages
 
     public string GlobalMetricSubheading(string metric)
     {
-      return metric switch
-      {
-        MarketTrendMetrics.Breadth => "Breadth",
-        MarketTrendMetrics.Concentration => "Concentration",
-        MarketTrendMetrics.MedianVolumeExpansion => "Median Expansion",
-        MarketTrendMetrics.VolumeExpansionBreadth => "Expansion Breadth",
-        MarketTrendMetrics.StrongVolumeExpansionBreadth => "Strong Expansion Breadth",
-        MarketTrendMetrics.MeanCorrelationToBTC => "Mean Correlation",
-        MarketTrendMetrics.MedianCorrelationToBTC => "Median Correlation",
-        _ => MetricTitle(metric)
-      };
+      return GlobalMetricLabels.TryGetValue(metric, out string label) ? label : MetricTitle(metric);
     }
 
     public string MetricTooltip(string metric)

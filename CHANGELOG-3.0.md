@@ -4,6 +4,8 @@ PTMagic 3.0.0 is the release previously developed as 2.10. The bot, Core and Mon
 
 ## 3.0 at a glance
 
+- **Compact Market Analyzer rows.** Monitor groups market-wide metrics by topic and shows up to four readings per column. The trend name stays visible as you scroll sideways. Hover over a value for its full metric name and analysis details. Unrecognized metrics from a newer Core appear in additional short columns. Distances from breadth highs and lows display in percentage points. Event ages remain in minutes.
+
 - **Delta lookback per trigger (PTM-005).** Global triggers, SMS triggers and SMS OffTriggers can compare the same metric over different lengths in one setting. In Analyzer Settings choose Delta and enter the lookback in minutes. Leave `DeltaLookbackMinutes` blank or omitted to keep one trend duration. Missing history or a repeated observation gives an unavailable result. Monitor, logs and decision history identify each comparison. See [examples and timing](https://github.com/HojouFotytu/PTMagic/blob/phase1/market-data-foundation/_Development/ARCHITECTURE.md#delta-lookback).
 
 - **Independent settled funding lookback (PTM-003).** Set `FundingLookbackMinutes` per MarketTrend or leave it blank to inherit `TrendMinutes`. Monitor shows the lookback and age of the settlement. Projected funding stays on the trend duration. Delta spacing is independent of the funding window. The funding cache now drops verification for discarded history and rechecks older cache coverage on upgrade. See [configuration and examples](https://github.com/HojouFotytu/PTMagic/blob/phase1/market-data-foundation/_Development/ARCHITECTURE.md#settled-funding-lookback).
