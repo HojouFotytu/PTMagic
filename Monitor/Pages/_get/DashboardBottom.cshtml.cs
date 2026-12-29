@@ -27,7 +27,7 @@ namespace Monitor.Pages
     public DateTimeOffset DateTimeNow = Constants.confMinDate;
     public string AssetDistributionData = "";
     public double totalCurrentValue = 0;
-    public string TotalCurrentValueLiveChartDataJSON { get; set; }
+    public string TotalCurrentValueLiveChartDataJSON { get; set; } = "";
 
     public void OnGet()
     {

@@ -33,8 +33,7 @@ namespace Monitor.Pages
       MiscData = this.PTData.Misc;
       BuildMarketsWithSingleSettings();
       BuildChartColors();
-      Build24hChartData();
-      Build3dChartData();
+      BuildSettingsDistributionCharts(DateTime.UtcNow);
     }
 
     public sealed class GlobalSettingLogMetricEntry
@@ -263,159 +262,55 @@ namespace Monitor.Pages
       int settingIndex = 0;
       foreach (GlobalSetting globalSetting in PTMagicConfiguration.AnalyzerSettings.GlobalSettings)
       {
-        string chartColor = "";
-        if (settingIndex < Constants.ChartLineColors.Length)
-        {
-          chartColor = Constants.ChartLineColors[settingIndex];
-        }
-        else
-        {
-          chartColor = Constants.ChartLineColors[settingIndex - 20];
-        }
-
-        settingsChartColors.Add(globalSetting.SettingName, chartColor);
-
+        settingsChartColors.Add(globalSetting.SettingName, Constants.ChartLineColors[settingIndex % Constants.ChartLineColors.Length]);
         settingIndex++;
       }
     }
 
-    private void Build24hChartData()
+    public void BuildSettingsDistributionCharts(DateTime now)
     {
-      if (Summary.GlobalSettingSummary.Count > 0)
-      {
-        DateTime dateTime24hAgo = DateTime.UtcNow.AddHours(-24);
-        List<GlobalSettingSummary> gsSummaries24h = Summary.GlobalSettingSummary.FindAll(gss => gss.SwitchDateTime >= dateTime24hAgo);
-        IEnumerable<GlobalSettingSummary> gsNames24h = gsSummaries24h.GroupBy(gss => gss.SettingName).Select(group => group.First());
-
-        if (Summary.GlobalSettingSummary.FindAll(gss => gss.SwitchDateTime <= dateTime24hAgo).Count > 0)
-        {
-          GlobalSettingSummary gsBefore24h = Summary.GlobalSettingSummary.FindAll(gss => gss.SwitchDateTime <= dateTime24hAgo).OrderByDescending(gss => gss.SwitchDateTime).First();
-          if (gsBefore24h != null)
-          {
-            DateTime gsSwitchedOffDateTime = gsBefore24h.SwitchDateTime.AddSeconds(gsBefore24h.ActiveSeconds);
-            if (gsSwitchedOffDateTime > dateTime24hAgo)
-            {
-              gsBefore24h.ActiveSeconds = (int)Math.Floor(gsSwitchedOffDateTime.Subtract(dateTime24hAgo).TotalSeconds);
-
-              gsSummaries24h.Add(gsBefore24h);
-
-              if (gsNames24h.Select(gss => gss.SettingName.Equals(gsBefore24h.SettingName)) == null)
-              {
-                gsNames24h.Append(gsBefore24h);
-              }
-            }
-          }
-        }
-
-        if (gsNames24h.Count() > 0)
-        {
-          SettingsDistribution24hChartDataJSON = "[";
-          int gssIndex = 0;
-          double totalCoveredSeconds = gsSummaries24h.Sum(gs => gs.ActiveSeconds);
-          foreach (GlobalSettingSummary gss in gsNames24h)
-          {
-            string lineColor = "";
-            if (settingsChartColors.ContainsKey(gss.SettingName))
-            {
-              lineColor = settingsChartColors[gss.SettingName];
-            }
-            else
-            {
-              if (gssIndex < Constants.ChartLineColors.Length)
-              {
-                lineColor = Constants.ChartLineColors[gssIndex];
-              }
-              else
-              {
-                lineColor = Constants.ChartLineColors[gssIndex - 20];
-              }
-            }
-
-            if (!SettingsDistribution24hChartDataJSON.Equals("[")) SettingsDistribution24hChartDataJSON += ",";
-
-            double gsActiveSeconds = gsSummaries24h.FindAll(gs => gs.SettingName.Equals(gss.SettingName)).Sum(gs => gs.ActiveSeconds);
-            double chartValue = gsActiveSeconds / totalCoveredSeconds * 100;
-
-            SettingsDistribution24hChartDataJSON += "{";
-            SettingsDistribution24hChartDataJSON += "label: '" + SystemHelper.SplitCamelCase(gss.SettingName) + "',";
-            SettingsDistribution24hChartDataJSON += "color: '" + lineColor + "',";
-            SettingsDistribution24hChartDataJSON += "value: " + chartValue.ToString("0.00", new System.Globalization.CultureInfo("en-US")) + "";
-            SettingsDistribution24hChartDataJSON += "}";
-
-            gssIndex++;
-          }
-          SettingsDistribution24hChartDataJSON += "]";
-        }
-      }
+      SettingsDistribution24hChartDataJSON = GetDistribution(now.AddHours(-24), now);
+      SettingsDistribution3dChartDataJSON = GetDistribution(now.AddHours(-72), now);
     }
 
-    private void Build3dChartData()
+    private string GetDistribution(DateTime start, DateTime end)
     {
-      if (Summary.GlobalSettingSummary.Count > 0)
+      // Each chart clips the recorded durations independently. The log still
+      // needs the original ActiveSeconds, including time before either window.
+      var seconds = new Dictionary<string, long>();
+      GlobalSettingSummary preceding = null;
+      foreach (var setting in Summary.GlobalSettingSummary)
       {
-        DateTime dateTime3dAgo = DateTime.UtcNow.AddHours(-72);
-        List<GlobalSettingSummary> gsSummaries3d = Summary.GlobalSettingSummary.FindAll(gss => gss.SwitchDateTime >= dateTime3dAgo);
-        IEnumerable<GlobalSettingSummary> gsNames3d = gsSummaries3d.GroupBy(gss => gss.SettingName).Select(group => group.First());
-
-        if (Summary.GlobalSettingSummary.FindAll(gss => gss.SwitchDateTime <= dateTime3dAgo).Count > 0)
+        if (setting.SwitchDateTime < start)
         {
-          GlobalSettingSummary gsBefore3d = Summary.GlobalSettingSummary.FindAll(gss => gss.SwitchDateTime <= dateTime3dAgo).OrderByDescending(gss => gss.SwitchDateTime).First();
-          if (gsBefore3d != null)
-          {
-            DateTime gsSwitchedOffDateTime = gsBefore3d.SwitchDateTime.AddSeconds(gsBefore3d.ActiveSeconds);
-            if (gsSwitchedOffDateTime > dateTime3dAgo)
-            {
-              gsBefore3d.ActiveSeconds = (int)Math.Floor(gsSwitchedOffDateTime.Subtract(dateTime3dAgo).TotalSeconds);
-
-              gsSummaries3d.Add(gsBefore3d);
-
-              if (gsNames3d.Select(gss => gss.SettingName.Equals(gsBefore3d.SettingName)) == null)
-              {
-                gsNames3d.Append(gsBefore3d);
-              }
-            }
-          }
+          if (preceding == null || setting.SwitchDateTime > preceding.SwitchDateTime)
+            preceding = setting;
         }
-
-        if (gsNames3d.Count() > 0)
+        else if (setting.SwitchDateTime < end)
         {
-          SettingsDistribution3dChartDataJSON = "[";
-          int gssIndex = 0;
-          double totalCoveredSeconds = gsSummaries3d.Sum(gs => gs.ActiveSeconds);
-          foreach (GlobalSettingSummary gss in gsNames3d)
-          {
-            string lineColor = "";
-            if (settingsChartColors.ContainsKey(gss.SettingName))
-            {
-              lineColor = settingsChartColors[gss.SettingName];
-            }
-            else
-            {
-              if (gssIndex < Constants.ChartLineColors.Length)
-              {
-                lineColor = Constants.ChartLineColors[gssIndex];
-              }
-              else
-              {
-                lineColor = Constants.ChartLineColors[gssIndex - 20];
-              }
-            }
-
-            if (!SettingsDistribution3dChartDataJSON.Equals("[")) SettingsDistribution3dChartDataJSON += ",";
-
-            double gsActiveSeconds = gsSummaries3d.FindAll(gs => gs.SettingName.Equals(gss.SettingName)).Sum(gs => gs.ActiveSeconds);
-            double chartValue = gsActiveSeconds / totalCoveredSeconds * 100;
-
-            SettingsDistribution3dChartDataJSON += "{";
-            SettingsDistribution3dChartDataJSON += "label: '" + SystemHelper.SplitCamelCase(gss.SettingName) + "',";
-            SettingsDistribution3dChartDataJSON += "color: '" + lineColor + "',";
-            SettingsDistribution3dChartDataJSON += "value: " + chartValue.ToString("0.00", new System.Globalization.CultureInfo("en-US")) + "";
-            SettingsDistribution3dChartDataJSON += "}";
-
-            gssIndex++;
-          }
-          SettingsDistribution3dChartDataJSON += "]";
+          Count(setting);
         }
+      }
+      if (preceding != null) Count(preceding);
+
+      double total = seconds.Values.Sum();
+      if (total == 0) return "";
+
+      return "[" + String.Join(",", seconds.Select((pair, index) =>
+      {
+        string color = settingsChartColors.GetValueOrDefault(pair.Key, Constants.ChartLineColors[index % Constants.ChartLineColors.Length]);
+        string label = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(SystemHelper.SplitCamelCase(pair.Key));
+        return FormattableString.Invariant($"{{label: '{label}',color: '{color}',value: {pair.Value / total * 100:0.00}}}");
+      })) + "]";
+
+      void Count(GlobalSettingSummary setting)
+      {
+        double beforeWindow = Math.Max(0, (start - setting.SwitchDateTime).TotalSeconds);
+        double throughEnd = Math.Min(setting.ActiveSeconds, (end - setting.SwitchDateTime).TotalSeconds);
+        // A newly activated setting may have zero seconds on its first raid.
+        if (setting.SwitchDateTime < start && throughEnd <= beforeWindow) return;
+        string name = setting.SettingName;
+        seconds[name] = seconds.GetValueOrDefault(name) + (long)(throughEnd - beforeWindow);
       }
     }
   }

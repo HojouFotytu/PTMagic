@@ -9,6 +9,14 @@
 3. **Select.** Core evaluates ordinary Globals in configuration order and takes the first confirmed match. Single Market Settings (SMS) apply per-symbol overrides. [Trigger logic](../Core/MarketAnalyzer/MarketData/ThreeValuedTriggerLogic.cs) preserves unavailable inputs. An unavailable OffTrigger result leaves an active SMS in place.
 4. **Deliver.** Core sends the compiled PAIRS, DCA and INDICATORS together. The [delivery coordinator](../Core/ProfitTrailer/ConfigurationDelivery.cs) tracks the selected configuration separately from the last one ProfitTrailer acknowledged. Partial failure leaves delivery pending so Core can retry. TestMode keeps a separate preview.
 
+## Monitor runtime summary
+
+[Core](../Core/Helper/RuntimeSummaryFile.cs) writes each successful or failed raid summary to a file in the same directory and atomically replaces `_data/LastRuntimeSummary.json`. The JSON format and retention rules are unchanged. Readers may finish reading an earlier version while Core publishes the next one.
+
+[Monitor](../Monitor/_Internal/RuntimeSummaryReader.cs) checks the path, last write time and byte length before opening the file. Each new version is read as a stream. The shared snapshot skips `GlobalSettingSummary` and keeps the latest valid raid for the dashboard, ticker and live chart. Requests share the market and strategy collections as read-only data. Page-specific defaults belong on the request copy. Before the first complete raid, dependent pages keep the existing waiting notice and independent pages remain available.
+
+Only an authenticated **Status & Summary** request reads the switch history. The log and charts use the same file version as the displayed raid. A concurrent replacement triggers a retry. If history is still unavailable, that page shows a short retry notice. The history is released with the request. The log still uses `MaxSettingsLogEntries` for display, and both charts use all relevant switches without changing saved durations.
+
 ## Delta lookback
 
 In **Analyzer Settings**, choose **Delta** on a Global trigger, SMS trigger or SMS OffTrigger. Enter **Delta lookback (min)** or leave it blank for one trend duration. The optional JSON property is `DeltaLookbackMinutes`. Held-market defense rules use the same Global trigger syntax.

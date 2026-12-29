@@ -46,6 +46,47 @@ internal static partial class Program
           !CandleRaidSchedule.AlreadyObserved(boundary.AddMilliseconds(-1), first, 5) &&
           !CandleRaidSchedule.AlreadyObserved(null, first, 5));
       });
+      Check("runtime summary replacement preserves an open reader and distinguishes equal-size updates", () =>
+      {
+        using var fixture = new Fixture();
+        string directory = Path.Combine(fixture.Root, Constants.PTMagicPathData);
+        string path = Path.Combine(directory, "LastRuntimeSummary.json");
+        const string first = "{\"MainMarket\":\"USDT\"}";
+        const string second = "{\"MainMarket\":\"USDC\"}";
+        RuntimeSummaryFile.Publish(directory, first);
+        DateTime initial = File.GetLastWriteTimeUtc(path);
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read,
+          FileShare.ReadWrite | FileShare.Delete));
+        RuntimeSummaryFile.Publish(directory, second);
+        Require(reader.ReadToEnd() == first && File.ReadAllText(path) == second);
+        Require(File.GetLastWriteTimeUtc(path) > initial);
+      });
+      Check("failed raid publication retains switch metrics and updates the current delivery state", () =>
+      {
+        using var fixture = new Fixture();
+        string directory = Path.Combine(fixture.Root, Constants.PTMagicPathData);
+        var previous = new Summary { MainMarket = "USDT", LastRuntime = fixture.Bot.LastRuntime.AddMinutes(-5) };
+        previous.GlobalSettingSummary.Add(new GlobalSettingSummary
+        {
+          SettingName = "Risk", SwitchDateTime = previous.LastRuntime,
+          MarketMetricSnapshots = { new GlobalSettingMetricSummary { Metric = "Breadth", Value = 41.25 } }
+        });
+        RuntimeSummaryFile.Publish(directory, JsonConvert.SerializeObject(previous));
+        Call(fixture.Bot, "PersistFailedRaidSummary");
+        var saved = JsonConvert.DeserializeObject<Summary>(File.ReadAllText(Path.Combine(directory, "LastRuntimeSummary.json")));
+        Require(saved.LastRuntime == fixture.Bot.LastRuntime && saved.ConfigurationDeliveryStatus == "Deferred");
+        Require(saved.MainMarket == "USDT" && saved.GlobalSettingSummary.Single().MarketMetricSnapshots.Single().Value == 41.25);
+      });
+      Check("a failed runtime summary replacement cleans up the staging file", () =>
+      {
+        using var fixture = new Fixture();
+        string directory = Path.Combine(fixture.Root, Constants.PTMagicPathData);
+        string blocked = Path.Combine(directory, "LastRuntimeSummary.json");
+        Directory.CreateDirectory(blocked);
+        Exception failure = ExpectException<Exception>(() => RuntimeSummaryFile.Publish(directory, "{}"));
+        Require(failure is IOException or UnauthorizedAccessException);
+        Require(Directory.Exists(blocked) && !Directory.EnumerateFiles(directory, "*.tmp").Any());
+      });
       Check("AnalyzerState writes use a persistent file lock rather than a named OS mutex", () =>
       {
         using var fixture = new Fixture();

@@ -4,6 +4,8 @@ PTMagic 3.0.0 is the release previously developed as 2.10. The bot, Core and Mon
 
 ## 3.0 at a glance
 
+- **Lower Monitor memory and CPU use (PTM-006).** The dashboard, ticker and live value chart share the current raid. Only Status & Summary loads the Global Settings Log and its recorded metrics. The 24-hour and 3-day charts calculate durations independently and preserve the log's original active times. The dashboard can open before the first live value sample arrives. Core replaces the runtime summary only after the next file is complete. No settings or saved history changes are required. See [runtime summary handling](https://github.com/HojouFotytu/PTMagic/blob/phase1/market-data-foundation/_Development/ARCHITECTURE.md#monitor-runtime-summary).
+
 - **Compact Market Analyzer rows.** Monitor groups market-wide metrics by topic and shows up to four readings per column. The trend name stays visible as you scroll sideways. Hover over a value for its full metric name and analysis details. Unrecognized metrics from a newer Core appear in additional short columns. Distances from breadth highs and lows display in percentage points. Event ages remain in minutes.
 
 - **Delta lookback per trigger (PTM-005).** Global triggers, SMS triggers and SMS OffTriggers can compare the same metric over different lengths in one setting. In Analyzer Settings choose Delta and enter the lookback in minutes. Leave `DeltaLookbackMinutes` blank or omitted to keep one trend duration. Missing history or a repeated observation gives an unavailable result. Monitor, logs and decision history identify each comparison. See [examples and timing](https://github.com/HojouFotytu/PTMagic/blob/phase1/market-data-foundation/_Development/ARCHITECTURE.md#delta-lookback).

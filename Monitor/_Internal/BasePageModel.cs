@@ -1,12 +1,10 @@
 ﻿using System;
 using System.IO;
-using System.Threading;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
 using Core.Main;
 using Core.Helper;
 using Core.Main.DataObjects.PTMagicData;
@@ -47,11 +45,6 @@ namespace Monitor._Internal
         private static DateTime _cachedNLogConfigLastWriteUtc = DateTime.MinValue;
         private static PTMagicConfiguration _cachedPTMagicConfiguration = null;
         private static LogHelper _cachedLog = null;
-
-        private static readonly object _runtimeSummaryLock = new object();
-        private static Summary _cachedRuntimeSummary = null;
-        private static string _cachedRuntimeSummaryPath = null;
-        private static DateTime _cachedRuntimeSummaryLastWriteUtc = DateTime.MinValue;
 
         // Profit Trailer data accessor object
         public ProfitTrailerData PtDataObject
@@ -151,56 +144,22 @@ namespace Monitor._Internal
             }
         }
 
-        private Summary LoadRuntimeSummary()
+        private RuntimeSummaryReader RuntimeSummaries => HttpContext.RequestServices.GetRequiredService<RuntimeSummaryReader>();
+
+        internal bool LoadSwitchHistory()
         {
-            string summaryPath = PTMagicBasePath + Constants.PTMagicPathData + Path.DirectorySeparatorChar + "LastRuntimeSummary.json";
-            lock (_runtimeSummaryLock)
-            {
-                // Independent Monitor pages can load before the first raid.
-                // Do not busy-wait or cache a placeholder as completed raid data.
-                if (!System.IO.File.Exists(summaryPath))
-                {
-                    _cachedRuntimeSummary = null;
-                    _cachedRuntimeSummaryPath = summaryPath;
-                    _cachedRuntimeSummaryLastWriteUtc = DateTime.MinValue;
-                    return new Summary();
-                }
+            Summary status = RuntimeSummaries.ReadForStatus(PTMagicBasePath);
+            if (status == null) return false;
+            SetSummary(status);
+            return true;
+        }
 
-                for (int attempt = 0; attempt < 3; attempt++)
-                {
-                    try
-                    {
-                        DateTime before = System.IO.File.GetLastWriteTimeUtc(summaryPath);
-                        string json = System.IO.File.ReadAllText(summaryPath);
-                        DateTime after = System.IO.File.GetLastWriteTimeUtc(summaryPath);
-                        if (before != after)
-                        {
-                            Thread.Sleep(250);
-                            continue;
-                        }
-                        if (_cachedRuntimeSummary != null
-                            && String.Equals(_cachedRuntimeSummaryPath, summaryPath, StringComparison.Ordinal)
-                            && after == _cachedRuntimeSummaryLastWriteUtc)
-                            return _cachedRuntimeSummary;
-
-                        Summary summary = JsonConvert.DeserializeObject<Summary>(json);
-                        if (summary != null && summary.LastRuntime > Constants.confMinDate)
-                        {
-                            _cachedRuntimeSummary = summary;
-                            _cachedRuntimeSummaryPath = summaryPath;
-                            _cachedRuntimeSummaryLastWriteUtc = after;
-                            return summary;
-                        }
-                    }
-                    catch (IOException) { }
-                    catch (JsonException) { }
-                    Thread.Sleep(250);
-                }
-
-                // A first-raid file may still be in the middle of being written.
-                // Allow the next request to try again rather than blocking one.
-                return _cachedRuntimeSummary ?? new Summary();
-            }
+        private void SetSummary(Summary summary)
+        {
+            Summary = summary;
+            Summary.CurrentGlobalSetting ??= PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Find(
+                s => s.SettingName.IndexOf("default", StringComparison.InvariantCultureIgnoreCase) > -1);
+            MainFiatCurrencySymbol = SystemHelper.GetCurrencySymbol(Summary.MainFiatCurrency);
         }
 
         public void PreInit()
@@ -215,11 +174,7 @@ namespace Monitor._Internal
                 PTMagicConfiguration = new PTMagicConfiguration(PTMagicBasePath);
             }
 
-            Summary = LoadRuntimeSummary();
-
-            if (Summary.CurrentGlobalSetting == null) Summary.CurrentGlobalSetting = PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Find(s => s.SettingName.IndexOf("default", StringComparison.InvariantCultureIgnoreCase) > -1);
-
-            MainFiatCurrencySymbol = SystemHelper.GetCurrencySymbol(Summary.MainFiatCurrency);
+            SetSummary(RuntimeSummaries.GetCurrent(PTMagicBasePath) ?? new Summary());
 
             try
             {

@@ -10,6 +10,7 @@ namespace Monitor._Internal
   {
     // The string to redirect to if it fails security
     protected string _redirectUrl;
+    private bool _initialized;
 
     public BasePageModelSecure(string redirect = null)
     {
@@ -22,8 +23,10 @@ namespace Monitor._Internal
     /// </summary>
     public void Init()
     {
-      // Initialise base class
+      // Raid-dependent pages are initialized by the filter before the handler.
+      if (_initialized) return;
       base.PreInit();
+      _initialized = true;
 
       // Security check
       if (!IsLoggedIn(this.HttpContext))

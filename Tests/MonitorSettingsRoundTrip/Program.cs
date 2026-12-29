@@ -19,6 +19,12 @@ internal static class Program
   {
     try
     {
+      Check("Monitor shares the latest valid raid across requests and survives partial writes", RuntimeSummaryTests.CacheAndRecovery);
+      Check("Only Status requests load switch metrics and never retain edits to them", RuntimeSummaryTests.LogIsolation);
+      Check("Reading the current raid streams past a large switch log", RuntimeSummaryTests.Streaming);
+      Check("Status charts clip each window independently and preserve switch history", StatusSummaryTests.Run);
+      Check("Dashboard starts with an empty chart until the first live sample", () =>
+        Require(new Monitor.Pages.DashboardBottomModel().TotalCurrentValueLiveChartDataJSON == ""));
       Check("Ticker reads the shared AnalyzerState lock without a named mutex", () =>
       {
         string root = Path.Combine(Path.GetTempPath(), "PTMagic-TickerState-" + Guid.NewGuid().ToString("N"));

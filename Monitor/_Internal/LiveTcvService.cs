@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
 using Core.Main;
 using Core.Main.DataObjects;
 using Core.Main.DataObjects.PTMagicData;
@@ -22,14 +21,14 @@ namespace Monitor._Internal
 
     private PTMagicConfiguration _configuration;
     private ProfitTrailerData _ptData;
-    private Summary _summary;
+    private readonly RuntimeSummaryReader _summaries;
     private DateTime _generalSettingsLastWriteUtc = DateTime.MinValue;
-    private DateTime _runtimeSummaryLastWriteUtc = DateTime.MinValue;
 
-    public LiveTcvService(string ptMagicBasePath, ILogger<LiveTcvService> logger)
+    public LiveTcvService(string ptMagicBasePath, ILogger<LiveTcvService> logger, RuntimeSummaryReader summaries)
     {
       _ptMagicBasePath = EnsureTrailingDirectorySeparator(ptMagicBasePath);
       _logger = logger;
+      _summaries = summaries;
     }
 
     public IReadOnlyList<(DateTime Timestamp, double TotalCurrentValue)> GetSamplesSnapshot()
@@ -50,16 +49,16 @@ namespace Monitor._Internal
         try
         {
           RefreshConfiguration();
-          RefreshRuntimeSummary();
+          Summary summary = _summaries.GetCurrent(_ptMagicBasePath);
 
           if (_configuration != null)
           {
             refreshSeconds = Math.Max(1, _configuration.GeneralSettings.Monitor.DashboardChartsRefreshSeconds);
           }
 
-          if (_ptData != null && _summary != null)
+          if (_ptData != null && summary != null)
           {
-            SampleTotalCurrentValue();
+            SampleTotalCurrentValue(summary);
           }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -102,53 +101,7 @@ namespace Monitor._Internal
       }
     }
 
-    private void RefreshRuntimeSummary()
-    {
-      string summaryPath = _ptMagicBasePath + Constants.PTMagicPathData + Path.DirectorySeparatorChar + "LastRuntimeSummary.json";
-      DateTime summaryLastWriteUtc = File.GetLastWriteTimeUtc(summaryPath);
-
-      if (_summary != null && summaryLastWriteUtc == _runtimeSummaryLastWriteUtc)
-      {
-        return;
-      }
-
-      for (int attempt = 0; attempt < 3; attempt++)
-      {
-        DateTime lastWriteBeforeReadUtc = File.GetLastWriteTimeUtc(summaryPath);
-
-        try
-        {
-          string summaryJson = File.ReadAllText(summaryPath);
-          DateTime lastWriteAfterReadUtc = File.GetLastWriteTimeUtc(summaryPath);
-
-          if (lastWriteBeforeReadUtc != lastWriteAfterReadUtc)
-          {
-            Thread.Sleep(50);
-            continue;
-          }
-
-          Summary runtimeSummary = JsonConvert.DeserializeObject<Summary>(summaryJson);
-          if (runtimeSummary != null)
-          {
-            if (runtimeSummary.CurrentGlobalSetting == null && _configuration != null)
-            {
-              runtimeSummary.CurrentGlobalSetting = _configuration.AnalyzerSettings.GlobalSettings.Find(s => s.SettingName.IndexOf("default", StringComparison.InvariantCultureIgnoreCase) > -1);
-            }
-
-            _summary = runtimeSummary;
-            _runtimeSummaryLastWriteUtc = lastWriteAfterReadUtc;
-          }
-
-          return;
-        }
-        catch (IOException)
-        {
-          Thread.Sleep(50);
-        }
-      }
-    }
-
-    private void SampleTotalCurrentValue()
+    private void SampleTotalCurrentValue(Summary summary)
     {
       double pairsBalance = 0.0;
       double dcaBalance = 0.0;
@@ -159,7 +112,7 @@ namespace Monitor._Internal
 
       foreach (DCALogData dcaLogEntry in _ptData.DCALog)
       {
-        string sellStrategyText = Core.ProfitTrailer.StrategyHelper.GetStrategyText(_summary, dcaLogEntry.SellStrategies, dcaLogEntry.SellStrategy, isSellStrategyTrue, isTrailingSellActive);
+        string sellStrategyText = Core.ProfitTrailer.StrategyHelper.GetStrategyText(summary, dcaLogEntry.SellStrategies, dcaLogEntry.SellStrategy, isSellStrategyTrue, isTrailingSellActive);
         double leverage = dcaLogEntry.Leverage == 0 ? 1 : dcaLogEntry.Leverage;
         double positionValue = dcaLogEntry.Amount * dcaLogEntry.CurrentPrice / leverage;
 

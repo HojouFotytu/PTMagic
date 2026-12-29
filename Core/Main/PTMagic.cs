@@ -3225,7 +3225,7 @@ namespace Core.Main
       try
       {
         string directory = Path.Combine(Directory.GetCurrentDirectory(), Constants.PTMagicPathData);
-        string path = Path.Combine(directory, "LastRuntimeSummary.json");
+        string path = Path.Combine(directory, RuntimeSummaryFile.FileName);
         Summary summary = File.Exists(path)
           ? JsonConvert.DeserializeObject<Summary>(File.ReadAllText(path)) ?? new Summary() : new Summary();
         summary.LastRuntime = this.LastRuntime;
@@ -3245,10 +3245,7 @@ namespace Core.Main
         summary.StartupSellOnlyModeNoticeVisible = this.ShouldShowStartupSomNotice();
         summary.StartupSellOnlyModeStatus = _startupGuardStatus;
         summary.AnalysisAsOfUtc = _raidAnalysisBuilt ? BinanceFuturesAnalyticsRuntime.CurrentRaidAsOfUtc : null;
-        Directory.CreateDirectory(directory);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonConvert.SerializeObject(summary));
-        File.Move(temporary, path, true);
+        RuntimeSummaryFile.Publish(directory, JsonConvert.SerializeObject(summary));
       }
       catch (Exception exception)
       {
@@ -3387,11 +3384,13 @@ namespace Core.Main
       this.LastRuntimeSummary.LastRuntimeSeconds = elapsedSeconds;
 
       // Load existing runtime summary and read ongoing data
-      if (File.Exists(Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathData + Path.DirectorySeparatorChar + "LastRuntimeSummary.json"))
+      string dataDirectory = Path.Combine(Directory.GetCurrentDirectory(), Constants.PTMagicPathData);
+      string summaryPath = Path.Combine(dataDirectory, RuntimeSummaryFile.FileName);
+      if (File.Exists(summaryPath))
       {
         try
         {
-          Summary summary = JsonConvert.DeserializeObject<Summary>(System.IO.File.ReadAllText(Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathData + Path.DirectorySeparatorChar + "LastRuntimeSummary.json"));
+          Summary summary = JsonConvert.DeserializeObject<Summary>(File.ReadAllText(summaryPath));
           if (summary != null)
           {
 
@@ -3830,12 +3829,12 @@ namespace Core.Main
 
       this.Log.DoLogInfo("Summary: Current single market properties saved.");
 
-      string serialziedJson = JsonConvert.SerializeObject(this.LastRuntimeSummary);
+      string serializedJson = JsonConvert.SerializeObject(this.LastRuntimeSummary);
 
       // Save the summary JSON file
       try
       {
-        FileHelper.WriteTextToFile(Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathData + Path.DirectorySeparatorChar, "LastRuntimeSummary.json", serialziedJson);
+        RuntimeSummaryFile.Publish(dataDirectory, serializedJson);
 
         this.Log.DoLogInfo("Summary: LastRuntimeSummary.json saved.");
       }
@@ -3846,7 +3845,7 @@ namespace Core.Main
         try
         {
           this.Log.DoLogInfo("Summary: Retrying one more time to save LastRuntimeSummary.json.");
-          FileHelper.WriteTextToFile(Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar + Constants.PTMagicPathData + Path.DirectorySeparatorChar, "LastRuntimeSummary.json", serialziedJson);
+          RuntimeSummaryFile.Publish(dataDirectory, serializedJson);
 
           this.Log.DoLogInfo("Summary: LastRuntimeSummary.json saved.");
         }

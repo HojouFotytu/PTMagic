@@ -43,11 +43,14 @@ namespace Monitor
       services.AddMvc(option =>
       {
         option.EnableEndpointRouting = false;
-        option.Filters.Add(new FirstRaidDataFilter(ptMagicBasePath, systemConfiguration.GeneralSettings.Monitor.RootUrl));
+        option.Filters.Add(new FirstRaidDataFilter(systemConfiguration.GeneralSettings.Monitor.RootUrl));
       });
       services.AddAntiforgery(o => o.HeaderName = "XSRF-TOKEN");
       services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
-      services.AddSingleton<LiveTcvService>(serviceProvider => new LiveTcvService(ptMagicBasePath, serviceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LiveTcvService>>()));
+      services.AddSingleton<RuntimeSummaryReader>();
+      services.AddSingleton<LiveTcvService>(serviceProvider => new LiveTcvService(
+        ptMagicBasePath, serviceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LiveTcvService>>(),
+        serviceProvider.GetRequiredService<RuntimeSummaryReader>()));
       services.AddSingleton<IHostedService>(serviceProvider => serviceProvider.GetRequiredService<LiveTcvService>());
       services.AddSingleton<TempFileCleanupService>(serviceProvider => new TempFileCleanupService(monitorBasePath, serviceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TempFileCleanupService>>()));
       services.AddSingleton<IHostedService>(serviceProvider => serviceProvider.GetRequiredService<TempFileCleanupService>());
@@ -127,12 +130,10 @@ namespace Monitor
         "/_get/BagDetails", "/_get/BagList", "/_get/BuyList"
       };
 
-    private readonly string _summaryPath;
     private readonly string _logsPath;
 
-    public FirstRaidDataFilter(string basePath, string rootUrl)
+    public FirstRaidDataFilter(string rootUrl)
     {
-      _summaryPath = Path.Combine(basePath, Constants.PTMagicPathData, "LastRuntimeSummary.json");
       _logsPath = (rootUrl ?? "/").TrimEnd('/') + "/Logs";
     }
 
@@ -145,50 +146,42 @@ namespace Monitor
       Microsoft.AspNetCore.Mvc.Filters.PageHandlerExecutionDelegate next)
     {
       string route = (context.ActionDescriptor as Microsoft.AspNetCore.Mvc.RazorPages.PageActionDescriptor)?.ViewEnginePath;
-      if (!RaidDependentPages.Contains(route ?? "") || HasCompletedFirstRaid())
+      if (!RaidDependentPages.Contains(route ?? "") || context.HandlerInstance is not BasePageModelSecure page)
       {
         await next();
         return;
       }
 
-      if (context.HandlerInstance is _Internal.BasePageModelSecure secure)
+      // Use the same snapshot as the handler. Authenticate before loading any
+      // switch history or showing the first-raid notice.
+      page.Init();
+      if (context.HttpContext.Response.StatusCode is >= 300 and < 400)
       {
-        // Run the existing session/cookie security check before disclosing
-        // anything from a protected Monitor page.
-        secure.Init();
-        if (context.HttpContext.Response.StatusCode >= 300
-          && context.HttpContext.Response.StatusCode < 400)
-        {
-          context.Result = new Microsoft.AspNetCore.Mvc.EmptyResult();
-          return;
-        }
+        context.Result = new Microsoft.AspNetCore.Mvc.EmptyResult();
+        return;
+      }
+
+      bool ready = page.Summary.LastRuntime > Constants.confMinDate;
+      if (ready && (page is not Pages.StatusSummaryModel || page.LoadSwitchHistory()))
+      {
+        await next();
+        return;
       }
 
       context.HttpContext.Response.Headers["Cache-Control"] = "no-store";
-      context.HttpContext.Response.Headers["Refresh"] = "60";
+      context.HttpContext.Response.Headers["Refresh"] = ready ? "5" : "60";
       string safeLink = System.Net.WebUtility.HtmlEncode(_logsPath);
       context.Result = new Microsoft.AspNetCore.Mvc.ContentResult
       {
         ContentType = "text/html; charset=utf-8",
-        Content = "<div class=\"card-box\" data-raid-waiting=\"true\" style=\"padding:20px;margin:12px 0\">"
+        Content = ready
+          ? "<div class=\"card-box\" data-raid-waiting=\"true\" style=\"padding:20px;margin:12px 0\">"
+            + "The Global Settings Log is being updated. This page will retry in five seconds.</div>"
+          : "<div class=\"card-box\" data-raid-waiting=\"true\" style=\"padding:20px;margin:12px 0\">"
           + "Data Unavailable until PTMagic completes its first raid. See <a href=\""
           + safeLink + "\">Logs</a>. This section will check again in one minute.</div>",
         StatusCode = 200
       };
     }
-
-    private bool HasCompletedFirstRaid()
-    {
-      try
-      {
-        if (!File.Exists(_summaryPath)) return false;
-        string json = File.ReadAllText(_summaryPath);
-        var summary = Newtonsoft.Json.JsonConvert.DeserializeObject<Core.Main.DataObjects.PTMagicData.Summary>(json);
-        return summary != null && summary.LastRuntime > Constants.confMinDate;
-      }
-      catch (IOException) { return false; }
-      catch (Newtonsoft.Json.JsonException) { return false; }
-    }
   }
-
 }
