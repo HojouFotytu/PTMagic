@@ -245,6 +245,79 @@ internal static class Program
         Require(saved.SingleMarketSettings[0].Triggers[0].MarketTrendRelation == "Delta");
         Require(saved.SingleMarketSettings[0].OffTriggers[0].MarketTrendRelation == "Delta");
       });
+      Check("Delta lookbacks survive editing, reordering and clearing across Global, SMS and OffTrigger", () =>
+      {
+        WithFile((directory, source) =>
+        {
+          var form = Form(source);
+          string[] rows = { Global + "Trigger_i0|", Single + "Trigger_i0|", Single + "OffTrigger_i0|" };
+          foreach (string row in rows) Set(form, row + "MarketTrendRelation", "Delta");
+          Set(form, rows[0] + "DeltaLookbackMinutes", "15");
+          Set(form, rows[1] + "DeltaLookbackMinutes", "30");
+          Set(form, rows[2] + "DeltaLookbackMinutes", "120");
+          form[Global + "TriggerOrder"] = new[] { "new_slow", "i0", "i1" };
+          AddMetric(form, Global, "new_slow", "PriceTrend", "Slow", "0", "");
+          Set(form, Global + "Trigger_new_slow|MarketTrendRelation", "Delta");
+          Set(form, Global + "Trigger_new_slow|DeltaLookbackMinutes", "90");
+          AnalyzerSettingsStore.Save(directory, form);
+          string path = Path.Combine(directory, "settings.analyzer.json");
+          var saved = JsonConvert.DeserializeObject<AnalyzerSettingsWrapper>(File.ReadAllText(path)).AnalyzerSettings;
+          Require(saved.MarketAnalyzer.MarketTrends.Single().TrendMinutes == 60);
+          Require(saved.GlobalSettings[0].Triggers.Select(t => t.DeltaLookbackMinutes).SequenceEqual(new int?[] { 90, 15, null }));
+          Require(saved.SingleMarketSettings[0].Triggers[0].DeltaLookbackMinutes == 30);
+          Require(saved.SingleMarketSettings[0].OffTriggers[0].DeltaLookbackMinutes == 120);
+          var edited = Form(saved);
+          Equal(saved, AnalyzerSettingsForm.Apply(saved, edited));
+          Require(edited[rows[0] + "DeltaLookbackMinutes"].Single() == "90");
+          edited.Remove(rows[0] + "DeltaLookbackMinutes");
+          Equal(saved, AnalyzerSettingsForm.Apply(saved, edited));
+          Set(edited, rows[0] + "MarketTrendRelation", "Absolute"); // Disabled lookback is omitted.
+          Set(edited, Global + "Trigger_i1|DeltaLookbackMinutes", "");
+          Set(edited, rows[1] + "DeltaLookbackMinutes", "");
+          Set(edited, rows[2] + "MarketTrendRelation", "RelativeTrigger");
+          edited.Remove(rows[2] + "DeltaLookbackMinutes");
+          AnalyzerSettingsStore.Save(directory, edited);
+          Require(!File.ReadAllText(path).Contains("DeltaLookbackMinutes"));
+        });
+      });
+      Check("Monitor rejects invalid Delta lookbacks before saving", () =>
+      {
+        foreach (string row in new[] { Global + "Trigger_i0|", Single + "Trigger_i0|", Single + "OffTrigger_i0|" })
+          foreach (string invalid in new[] { "0", "-5", "3", "0.5", "2147483648" })
+            Reject(form =>
+            {
+              Set(form, row + "MarketTrendRelation", "Delta");
+              Set(form, row + "DeltaLookbackMinutes", invalid);
+            });
+        Reject(form => Set(form, Global + "Trigger_i0|DeltaLookbackMinutes", "15"));
+      });
+      Check("Global log separates multiple lengths from absolute, unavailable and implicit PriceTrend results", () =>
+      {
+        GlobalSettingTriggerSummary Reading(int? minutes, double? value, string result) => new()
+        {
+          MarketTrendName = "M30", Metric = "Breadth", MetricWasExplicit = true, Value = value,
+          MarketTrendRelation = minutes == null ? "Absolute" : "Delta", DeltaLookbackMinutes = minutes, Result = result
+        };
+        var activation = new GlobalSettingSummary
+        {
+          TriggerDetails = new()
+          {
+            Reading(null, 55, "FALSE"), Reading(15, -2, "TRUE"), Reading(15, -2, "FALSE"),
+            Reading(30, 0, "FALSE"), Reading(60, null, "UNAVAILABLE"),
+            new() { MarketTrendName = "M30", MarketTrendRelation = "Delta", DeltaLookbackMinutes = 15, Value = 0.002 }
+          },
+          MarketMetricSnapshots = new()
+          {
+            new() { MarketTrendName = "M30", Metric = "Breadth", Value = 55, UsedInTriggerSet = true, TriggerConditionTrue = true }
+          }
+        };
+        var entries = new Monitor.Pages.StatusSummaryModel().GetGlobalSettingLogMetrics(activation);
+        Require(entries.Count == 5 && entries.Single(e => e.TriggerConditionTrue).Text.Contains("Delta 15m: -2%"));
+        Require(entries.Single(e => e.IsUnavailable).Text.Contains("Delta 60m: UNAVAILABLE"));
+        Require(entries.Any(e => e.Text.Contains("Delta 30m: 0%")) && entries.Any(e => e.Text.Contains("Delta 15m: 0.002%")));
+        Require(!entries.Single(e => e.Text.Contains("55.00%")).TriggerConditionTrue);
+      });
+      Check("Monitor publishes exact lookbacks and refuses stale or missing SMS comparisons", CheckDeltaSnapshot);
       Check("complete no-edit form roundtrip", () =>
       {
         var source = Baseline();
@@ -468,6 +541,51 @@ internal static class Program
     catch (Exception ex) { Console.Error.WriteLine("Monitor settings roundtrip FAILED: " + ex); return 1; }
   }
 
+  private static void CheckDeltaSnapshot()
+  {
+    var store = new MarketDataStore(1000);
+    var start = DateTimeOffset.Parse("2026-12-24T01:00:00Z");
+    var interval = TimeSpan.FromMinutes(5);
+    var at = start.AddMinutes(65).AddSeconds(1);
+    const string symbol = "DELTAUSDT", metric = "PriceTrend";
+    var names = new[] { symbol };
+    for (int i = 0; i <= 12; i++)
+    {
+      double close = i == 12 ? 103 : i == 9 ? 101 : 100;
+      var open = start.AddMinutes(5 * i);
+      store.UpsertCandle(new MarketCandle
+      {
+        Symbol = symbol, Interval = interval, OpenTimeUtc = open, CloseTimeUtc = open.Add(interval).AddMilliseconds(-1),
+        Open = close, High = close, Low = close, Close = close, BaseVolume = 1, QuoteVolume = 1, TradeCount = 1, IsClosed = true
+      });
+    }
+    var trend = new MarketTrend { Name = "M30", TrendMinutes = 30, Metrics = metric };
+    var current = MarketTrendAnalyticsEngine.Calculate(trend, names, names, store, interval, at);
+    var groups = new Dictionary<int, IReadOnlyCollection<string>> { [15] = new[] { metric }, [30] = new[] { metric }, [60] = new[] { metric } };
+    var comparisons = MarketTrendDeltaEngine.CalculateGroups(trend, groups, current, store, interval);
+    var published = Clone(MarketTrendAnalyticsMonitorExporter.ToMonitorTrend(current, comparisons));
+    string tooltip = new Monitor.Pages.MarketAnalyzerModel().GlobalFeatureTooltip(published, metric, published.MarketMetrics[metric]);
+    Require(tooltip.Contains("Delta 15m = 2%") && tooltip.Contains("Delta 30m = 3%") && tooltip.Contains("Delta 60m = UNAVAILABLE"));
+    var sms = new Monitor.Pages.ManageSMSModel(new TickerEnvironment())
+    {
+      Analytics = new() { TimestampUtc = at, Trends = new() { [trend.Name] = published } }
+    };
+    sms.Summary.AnalysisAsOfUtc = at;
+    var trigger = new OffTrigger { MarketTrendName = trend.Name, MarketTrendRelation = "Delta", Metric = metric, MaxChange = 2.5 };
+    Require(sms.GetOffTriggerDelta(trigger, symbol).Value == "3%");
+    trigger.DeltaLookbackMinutes = 15;
+    var fast = sms.GetOffTriggerDelta(trigger, symbol);
+    Require(fast.Label.Contains("Delta 15m") && fast.Value == "2%" && fast.ColorClass == "text-success");
+    Require(sms.GetOffTriggerDelta(trigger, "MISSINGUSDT").Value == "UNAVAILABLE");
+    trigger.DeltaLookbackMinutes = 45;
+    Require(sms.GetOffTriggerDelta(trigger, symbol).Value == "UNAVAILABLE");
+    trigger.DeltaLookbackMinutes = 15;
+    sms.Summary.AnalysisAsOfUtc = at.AddMinutes(5);
+    Require(sms.GetOffTriggerDelta(trigger, symbol).Value == "UNAVAILABLE");
+    var later = MarketTrendAnalyticsEngine.Calculate(trend, names, names, store, interval, at.AddMinutes(5));
+    Require(MarketTrendAnalyticsMonitorExporter.ToMonitorTrend(later, comparisons).DeltasByMinutes.Count == 0);
+  }
+
   private static AnalyzerSettings Baseline() => new AnalyzerSettings
   {
     MarketAnalyzer = new MarketAnalyzer
@@ -586,7 +704,8 @@ internal static class Program
         Set(form, prefix + "Metric", (string)row["metric"]);
         Set(form, prefix + "MinChange", (string)row["minChange"]);
         Set(form, prefix + "MaxChange", (string)row["maxChange"]);
-        if ((string)row["settingType"] == "SingleMarketSetting") Set(form, prefix + "MarketTrendRelation", Selected((string)row["marketTrendRelations"]));
+        Set(form, prefix + "MarketTrendRelation", Selected((string)row["marketTrendRelations"]));
+        if ((bool)row["isDelta"]) Set(form, prefix + "DeltaLookbackMinutes", (string)row["deltaLookbackMinutes"]);
       }
       else if (kind == "volume")
       {

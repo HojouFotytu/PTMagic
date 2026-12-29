@@ -96,13 +96,11 @@ namespace Core.MarketAnalyzer.MarketData
         throw new ArgumentOutOfRangeException(nameof(staleAfter), "Stale-data tolerance must be greater than zero.");
       }
 
-      MarketCandle[] candles = _series.TryGetValue(key, out SeriesBuffer buffer)
-        ? buffer.GetCandles()
-        : Array.Empty<MarketCandle>();
-
-      // Longer bootstrap windows must not change live ATR seeds or other metrics.
-      if (!replay && candles.Length > MaxCandlesPerSeries) candles = candles[^MaxCandlesPerSeries..];
-      return new MarketDataSeriesSnapshot(key, candles, asOfUtc, effectiveStaleAfter);
+      // Keep replay-only history out of live indicator seeds.
+      var series = _series.TryGetValue(key, out SeriesBuffer buffer)
+        ? buffer.GetIndex(key.Interval, replay ? int.MaxValue : MaxCandlesPerSeries)
+        : MarketDataSeriesSnapshot.SeriesIndex.Empty;
+      return new MarketDataSeriesSnapshot(key, series, asOfUtc, effectiveStaleAfter);
     }
 
     public bool TryGetLatestCandle(string symbol, TimeSpan interval, out MarketCandle candle)
@@ -204,12 +202,15 @@ namespace Core.MarketAnalyzer.MarketData
       private readonly object _sync = new object();
       private readonly SortedDictionary<long, MarketCandle> _candles = new SortedDictionary<long, MarketCandle>();
 
+      private MarketDataSeriesSnapshot.SeriesIndex _index;
+
       public void Upsert(MarketCandle candle, int maxCandles)
       {
         long key = candle.OpenTimeUtc.ToUnixTimeMilliseconds();
 
         lock (_sync)
         {
+          _index = null;
           _candles[key] = candle;
           TrimUnsafe(maxCandles);
         }
@@ -228,15 +229,21 @@ namespace Core.MarketAnalyzer.MarketData
         while (_candles.Count > maxCandles)
         {
           long oldestKey = _candles.Keys.First();
+          _index = null;
           _candles.Remove(oldestKey);
         }
       }
 
-      public MarketCandle[] GetCandles()
+      public MarketDataSeriesSnapshot.SeriesIndex GetIndex(TimeSpan interval, int capacity)
       {
         lock (_sync)
         {
-          return _candles.Values.ToArray();
+          int count = Math.Min(_candles.Count, capacity);
+          if (_index?.Candles.Count == count) return _index;
+          // The sorted dictionary is keyed by UTC open time. Upserting even
+          // one candle invalidates the index without mutating earlier reads.
+          var ordered = _candles.Values.Skip(_candles.Count - count).ToArray();
+          return _index = new MarketDataSeriesSnapshot.SeriesIndex(ordered, interval);
         }
       }
 

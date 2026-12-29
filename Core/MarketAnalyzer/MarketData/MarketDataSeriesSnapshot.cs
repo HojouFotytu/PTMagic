@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Linq;
 
 namespace Core.MarketAnalyzer.MarketData
 {
@@ -12,22 +11,53 @@ namespace Core.MarketAnalyzer.MarketData
   /// </summary>
   public sealed class MarketDataSeriesSnapshot
   {
-    internal MarketDataSeriesSnapshot(MarketSeriesKey key, IEnumerable<MarketCandle> candles, DateTimeOffset asOfUtc, TimeSpan staleAfter)
+    // A single immutable index serves all historical endpoints until this
+    // symbol changes. Each snapshot still has its own close cutoff and age.
+    internal sealed class SeriesIndex
+    {
+      public static readonly SeriesIndex Empty = new(Array.Empty<MarketCandle>(), TimeSpan.Zero);
+      public IReadOnlyList<MarketCandle> Candles { get; }
+      public int MissingCount { get; }
+      private readonly MarketCandle[] _closed;
+      private readonly bool _ordered = true;
+
+      internal SeriesIndex(MarketCandle[] ordered, TimeSpan interval)
+      {
+        Candles = Array.AsReadOnly(ordered);
+        _closed = Array.FindAll(ordered, candle => candle.IsClosed);
+        for (int index = 1; index < _closed.Length; index++)
+          if (_closed[index].CloseTimeUtc < _closed[index - 1].CloseTimeUtc) _ordered = false;
+        for (int index = 1; index < ordered.Length; index++)
+        {
+          var gap = ordered[index].OpenTimeUtc - ordered[index - 1].OpenTimeUtc;
+          if (gap > interval)
+            MissingCount += Math.Max(0, (int)Math.Round(gap.TotalMilliseconds / interval.TotalMilliseconds,
+              MidpointRounding.AwayFromZero) - 1);
+        }
+      }
+
+      internal IReadOnlyList<MarketCandle> ClosedThrough(DateTimeOffset asOfUtc)
+      {
+        if (!_ordered) return Array.AsReadOnly(Array.FindAll(_closed, candle => candle.CloseTimeUtc <= asOfUtc));
+        int start = 0, end = _closed.Length;
+        while (start < end)
+        {
+          int middle = start + (end - start) / 2;
+          if (_closed[middle].CloseTimeUtc <= asOfUtc) start = middle + 1;
+          else end = middle;
+        }
+        return new ReadOnlyCollection<MarketCandle>(new ArraySegment<MarketCandle>(_closed, 0, start));
+      }
+    }
+
+    internal MarketDataSeriesSnapshot(MarketSeriesKey key, SeriesIndex series, DateTimeOffset asOfUtc, TimeSpan staleAfter)
     {
       Key = key;
       AsOfUtc = asOfUtc.ToUniversalTime();
-
-      MarketCandle[] orderedCandles = (candles ?? Enumerable.Empty<MarketCandle>())
-        .OrderBy(candle => candle.OpenTimeUtc)
-        .ToArray();
-      MarketCandle[] closedCandles = orderedCandles
-        .Where(candle => candle.IsClosed && candle.CloseTimeUtc <= AsOfUtc)
-        .ToArray();
-
-      Candles = new ReadOnlyCollection<MarketCandle>(orderedCandles);
-      ClosedCandles = new ReadOnlyCollection<MarketCandle>(closedCandles);
-      SampleCount = orderedCandles.Length;
-      ClosedSampleCount = closedCandles.Length;
+      Candles = series.Candles;
+      ClosedCandles = series.ClosedThrough(AsOfUtc);
+      SampleCount = Candles.Count;
+      ClosedSampleCount = ClosedCandles.Count;
       IsAvailable = SampleCount > 0;
       HasClosedData = ClosedSampleCount > 0;
 
@@ -45,13 +75,13 @@ namespace Core.MarketAnalyzer.MarketData
         return;
       }
 
-      FirstOpenTimeUtc = orderedCandles[0].OpenTimeUtc;
-      LatestOpenTimeUtc = orderedCandles[SampleCount - 1].OpenTimeUtc;
-      LatestCloseTimeUtc = orderedCandles[SampleCount - 1].CloseTimeUtc;
+      FirstOpenTimeUtc = Candles[0].OpenTimeUtc;
+      LatestOpenTimeUtc = Candles[SampleCount - 1].OpenTimeUtc;
+      LatestCloseTimeUtc = Candles[SampleCount - 1].CloseTimeUtc;
 
       if (HasClosedData)
       {
-        LatestClosedCandle = closedCandles[ClosedSampleCount - 1];
+        LatestClosedCandle = ClosedCandles[ClosedSampleCount - 1];
         LatestClosedOpenTimeUtc = LatestClosedCandle.OpenTimeUtc;
         LatestClosedCloseTimeUtc = LatestClosedCandle.CloseTimeUtc;
         IsStale = AsOfUtc - LatestClosedCloseTimeUtc.Value > staleAfter;
@@ -64,22 +94,8 @@ namespace Core.MarketAnalyzer.MarketData
         IsStale = true;
       }
 
-      int missingCandleCount = 0;
-      for (int index = 1; index < orderedCandles.Length; index++)
-      {
-        TimeSpan gap = orderedCandles[index].OpenTimeUtc - orderedCandles[index - 1].OpenTimeUtc;
-        if (gap <= key.Interval)
-        {
-          continue;
-        }
-
-        double expectedIntervals = gap.TotalMilliseconds / key.Interval.TotalMilliseconds;
-        int missing = Math.Max(0, (int)Math.Round(expectedIntervals, MidpointRounding.AwayFromZero) - 1);
-        missingCandleCount += missing;
-      }
-
-      MissingCandleCount = missingCandleCount;
-      HasDetectedGaps = missingCandleCount > 0;
+      MissingCandleCount = series.MissingCount;
+      HasDetectedGaps = MissingCandleCount > 0;
     }
 
     public MarketSeriesKey Key { get; }

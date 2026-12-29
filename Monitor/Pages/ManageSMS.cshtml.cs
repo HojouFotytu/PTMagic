@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Hosting;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
+using Core.MarketAnalyzer.MarketData;
+using Monitor._Internal;
 using Newtonsoft.Json;
 
 namespace Monitor.Pages
@@ -14,6 +16,7 @@ namespace Monitor.Pages
   public class ManageSMSModel : _Internal.BasePageModelSecure
   {
     public List<SingleMarketSettingSummary> SingleMarketSettingSummaries = new List<SingleMarketSettingSummary>();
+    public MarketTrendAnalyticsMonitorSnapshot Analytics { get; set; }
     public string SmsSummaryFileName => PTMagicConfiguration.GeneralSettings.Application.TestMode
       ? "SingleMarketSettingSummary.TestMode.json" : "SingleMarketSettingSummary.json";
     private readonly IWebHostEnvironment _hostingEnvironment;
@@ -87,6 +90,10 @@ namespace Monitor.Pages
         catch { }
       }
 
+      if (SingleMarketSettingSummaries.Any(summary =>
+        summary.SingleMarketSetting?.OffTriggers?.Any(trigger => MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation)) == true))
+        Analytics = AnalyticsDisplay.ReadSnapshot(PTMagicBasePath, out _);
+
       string notification = GetStringParameter("n", "");
       if (notification.Equals("SettingReset"))
       {
@@ -94,6 +101,26 @@ namespace Monitor.Pages
         NotifyMessage = "The setting will get reset on the next interval!";
         NotifyType = "success";
       }
+    }
+
+    public (string Label, string Value, string ColorClass) GetOffTriggerDelta(OffTrigger trigger, string symbol)
+    {
+      int? minutes = trigger.DeltaLookbackMinutes;
+      double? value = null;
+      // A snapshot from a different raid, length or symbol cannot stand in for
+      // this comparison. The legacy PriceTrend summary has no Delta values.
+      if (Analytics != null && Analytics.TimestampUtc == Summary.AnalysisAsOfUtc &&
+          Analytics.Trends.TryGetValue(trigger.MarketTrendName, out var trend))
+      {
+        minutes ??= trend.TrendMinutes;
+        if (trend.DeltasByMinutes.TryGetValue(minutes.Value, out var delta))
+          delta.TryGet(trigger.Metric, symbol, out value);
+      }
+      string label = trigger.MarketTrendName + " / " + MarketTrendMetrics.Normalize(trigger.Metric) +
+        " (" + AnalyticsDisplay.DeltaLabel(minutes) + ")";
+      string color = !value.HasValue ? "text-muted" :
+        value >= trigger.MinChange && value < trigger.MaxChange ? "text-success" : "text-danger";
+      return (label, AnalyticsDisplay.DeltaValue(trigger.Metric, value), color);
     }
 
     public double GetTrendChange(string marketTrend, MarketPairSummary mps, TriggerSnapshot ts, string marketTrendRelation)

@@ -42,8 +42,8 @@ namespace Core.MarketAnalyzer.MarketData
 
     public static bool TryResolveGlobal(PTMagicConfiguration configuration,
       MarketTrend marketTrend, string metric, string relation,
-      out double value, out string error) =>
-      TryResolve(configuration, marketTrend, metric, null, true, relation, out value, out error);
+      out double value, out string error, int? deltaLookbackMinutes = null) =>
+      TryResolve(configuration, marketTrend, metric, null, true, relation, out value, out error, deltaLookbackMinutes);
 
     public static bool TryResolveSingle(
       PTMagicConfiguration configuration,
@@ -64,9 +64,9 @@ namespace Core.MarketAnalyzer.MarketData
     public static bool TryResolveSingleWithRelation(
       PTMagicConfiguration configuration, MarketTrend trend, string metric,
       string marketSymbol, string relation, double currentPrice, double activationPrice,
-      out double value, out string error)
+      out double value, out string error, int? deltaLookbackMinutes = null)
     {
-      if (!TryResolve(configuration, trend, metric, marketSymbol, false, relation, out value, out error))
+      if (!TryResolve(configuration, trend, metric, marketSymbol, false, relation, out value, out error, deltaLookbackMinutes))
       {
         return false;
       }
@@ -186,7 +186,8 @@ namespace Core.MarketAnalyzer.MarketData
       bool globalSettingContext,
       string relation,
       out double value,
-      out string error)
+      out string error,
+      int? deltaLookbackMinutes = null)
     {
       value = 0;
       error = "";
@@ -286,12 +287,13 @@ namespace Core.MarketAnalyzer.MarketData
       if (MarketTrendDeltaSelection.IsDelta(relation))
       {
         if (!BinanceFuturesAnalyticsRuntime.TryGetDelta(marketTrend.Name,
-          normalizedMetric, marketSymbol, out MetricDeltaObservation observation) ||
+          normalizedMetric, marketSymbol, out MetricDeltaObservation observation, deltaLookbackMinutes) ||
           observation?.Delta == null || !observation.Delta.IsValid ||
           observation.Delta.IsStale || !observation.Delta.Value.HasValue ||
           !double.IsFinite(observation.Delta.Value.Value))
         {
           error = "Delta unavailable for " + normalizedMetric + " on " + marketTrend.Name +
+            " (" + (deltaLookbackMinutes ?? marketTrend.TrendMinutes) + "m lookback)" +
             ": " + (observation?.Delta?.InvalidReason ?? "No source-valid historical comparison exists.");
           return false;
         }

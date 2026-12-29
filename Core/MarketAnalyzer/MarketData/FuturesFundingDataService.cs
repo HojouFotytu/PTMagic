@@ -61,10 +61,12 @@ namespace Core.MarketAnalyzer.MarketData
       {
         if (trend == null || trend.TrendMinutes <= 0 ||
             !String.Equals(trend.Platform, "Exchange", StringComparison.OrdinalIgnoreCase)) continue;
-        var deltas = MarketTrendDeltaSelection.Select(trend, analyzer);
+        var deltas = MarketTrendDeltaSelection.LongestLookbacks(
+          MarketTrendDeltaSelection.GroupByLookback(trend, analyzer));
         foreach (string metric in MarketTrendMetrics.ParseEnabled(trend))
         {
-          int? required = MarketTrendHistoryRequirements.FundingMinutes(trend, metric, deltas.Contains(metric));
+          deltas.TryGetValue(metric, out int deltaMinutes);
+          int? required = MarketTrendHistoryRequirements.FundingMinutes(trend, metric, deltaMinutes);
           if (required.HasValue) horizon = Math.Max(horizon, required.Value);
         }
       }

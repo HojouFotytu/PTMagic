@@ -1,5 +1,7 @@
 ﻿@page
 @model ManageSMSModel
+@using Core.MarketAnalyzer.MarketData
+@using Monitor._Internal
 @{
   ViewData["Title"] = "";
 }
@@ -87,7 +89,7 @@
                 <span>@mps.LatestPrice.ToString("#,#0.00000000", new System.Globalization.CultureInfo("en-US")) @Model.Summary.MainMarket</span>
               }
             </td>
-            <td class="text-right">
+            <td class="text-right" title="@String.Join(Environment.NewLine, smsSummary.TriggerSnapshot?.MatchedTriggersContent ?? new List<string>())">
               @Core.Helper.SystemHelper.SplitCamelCase(smsSummary.SingleMarketSetting.SettingName)
             </td>
             <td>
@@ -123,19 +125,28 @@
                     <p class="@triggerTextClass"><span>Max 24h Volume</span><span class="pull-right">@ot.Max24hVolume.ToString("#,#0.00000000", new System.Globalization.CultureInfo("en-US")) @Model.Summary.MainMarket</span></p>
                   }
                   if (!ot.MarketTrendName.Equals("")) {
-                    double trendChange = Model.GetTrendChange(ot.MarketTrendName, mps, smsSummary.TriggerSnapshot, ot.MarketTrendRelation);
-                    triggerTextClass = (trendChange >= ot.MinChange && trendChange <= ot.MaxChange) ? "text-success" : "text-danger";
+                    bool isDelta = MarketTrendDeltaSelection.IsDelta(ot.MarketTrendRelation);
+                    string label;
+                    if (isDelta) {
+                      var delta = Model.GetOffTriggerDelta(ot, smsSummary.Market);
+                      label = delta.Label;
+                      triggerTextClass = delta.ColorClass;
+                    } else {
+                      label = Core.Helper.SystemHelper.SplitCamelCase(ot.MarketTrendName) + " (" + Core.Helper.SystemHelper.SplitCamelCase(ot.MarketTrendRelation) + ")";
+                      double trendChange = Model.GetTrendChange(ot.MarketTrendName, mps, smsSummary.TriggerSnapshot, ot.MarketTrendRelation);
+                      triggerTextClass = (trendChange >= ot.MinChange && trendChange <= ot.MaxChange) ? "text-success" : "text-danger";
+                    }
                     <p class="@triggerTextClass">
-                      <span>@Core.Helper.SystemHelper.SplitCamelCase(ot.MarketTrendName) (@Core.Helper.SystemHelper.SplitCamelCase(ot.MarketTrendRelation))</span>
+                      <span>@label</span>
                       <span class="pull-right">
                         @if (ot.MinChange > Core.Main.Constants.MinTrendChange) {
-                          @("min: " + ot.MinChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US")) + "%")
+                          @("min: " + (isDelta ? AnalyticsDisplay.DeltaValue(ot.Metric, ot.MinChange) : ot.MinChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US")) + "%"))
                         }
                         @if (ot.MinChange > Core.Main.Constants.MinTrendChange && ot.MaxChange < Core.Main.Constants.MaxTrendChange) {
                           @(", ")
                         }
                         @if (ot.MaxChange < Core.Main.Constants.MaxTrendChange) {
-                          @("max: " + ot.MaxChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US")) + "%")
+                          @("max: " + (isDelta ? AnalyticsDisplay.DeltaValue(ot.Metric, ot.MaxChange) : ot.MaxChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US")) + "%"))
                         }
                       </span>
                     </p>
@@ -162,7 +173,10 @@
                     <p class="@triggerTextClass">@Math.Round(mps.Latest24hVolume, 0).ToString("#,#0", new System.Globalization.CultureInfo("en-US")) @Model.Summary.MainMarket</p>
                   }
                   if (!ot.MarketTrendName.Equals("")) {
-                    if (mps.MarketTrendChanges.ContainsKey(ot.MarketTrendName)) {
+                    if (MarketTrendDeltaSelection.IsDelta(ot.MarketTrendRelation)) {
+                      var delta = Model.GetOffTriggerDelta(ot, smsSummary.Market);
+                      <p class="@delta.ColorClass">@delta.Value</p>
+                    } else if (mps.MarketTrendChanges.ContainsKey(ot.MarketTrendName)) {
                       double trendChange = Model.GetTrendChange(ot.MarketTrendName, mps, smsSummary.TriggerSnapshot, ot.MarketTrendRelation);
                       triggerTextClass = (trendChange >= ot.MinChange && trendChange <= ot.MaxChange) ? "text-success" : "text-danger";
                       string trendChangeOutput = trendChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US"));

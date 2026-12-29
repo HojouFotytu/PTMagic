@@ -47,6 +47,9 @@ namespace Core.Helper
     public string Metric { get; set; }
     public string Market { get; set; }
     public string Relation { get; set; }
+    // Effective spacing between evaluation times. Actual candle/settlement times can differ.
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public int? DeltaLookbackMinutes { get; set; }
     public double? Value { get; set; }
     public bool Available { get; set; }
     public string Reason { get; set; }

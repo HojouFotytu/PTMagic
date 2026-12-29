@@ -38,6 +38,10 @@ function syncAnalyzerTrendOptions() {
   });
 }
 $(document).on('input.analyzer change.analyzer', '[data-analyzer-trend-name]', syncAnalyzerTrendOptions);
+$(document).on('change.analyzer', '[data-analyzer-relation]', function () {
+  $(this).closest('.analyzer-editor-row').find('[data-delta-lookback]')
+    .prop('disabled', this.value.trim().toLowerCase() !== 'delta');
+});
 function AnalyzerTriggerTemplate(row) {
   var rowId = row.rowId || newAnalyzerRowId();
   var triggerPrefix = row.triggerPrefix || '';
@@ -54,11 +58,15 @@ function AnalyzerTriggerTemplate(row) {
     result += analyzerInput(prefix, 'Metric', row.metric, 'Metric (blank = PriceTrend)', 4, 'PriceTrend');
     result += analyzerInput(prefix, 'Tag', row.tag, 'Tag for Boolean expression', 4, 'Optional for AND / OR');
     if (row.settingType === 'SingleMarketSetting' || row.settingType === 'GlobalSetting') {
-      result += '<div class="col-md-4"><select name="' + analyzerAttribute(prefix + 'MarketTrendRelation') +
-        '" class="form-control">' + row.marketTrendRelations + '</select><span class="help-block"><small>Relation (Delta supports any numeric metric)</small></span></div>';
+      result += '<div class="col-md-3"><select data-analyzer-relation name="' + analyzerAttribute(prefix + 'MarketTrendRelation') +
+        '" class="form-control">' + row.marketTrendRelations + '</select><span class="help-block"><small>Relation</small></span></div>';
+      result += '<div class="col-md-3"><input type="text" inputmode="numeric" class="form-control" data-delta-lookback ' +
+        'name="' + analyzerAttribute(prefix + 'DeltaLookbackMinutes') + '" value="' + analyzerAttribute(row.deltaLookbackMinutes) +
+        '" placeholder="Trend Minutes" aria-label="Delta lookback in minutes"' + (row.isDelta ? '' : ' disabled') +
+        '><span class="help-block"><small>Delta lookback (min). Blank uses Trend Minutes.</small></span></div>';
     }
-    result += analyzerInput(prefix, 'MinChange', row.minChange, 'Minimum (metric units)', 3);
-    result += analyzerInput(prefix, 'MaxChange', row.maxChange, 'Maximum (metric units)', 3);
+    result += analyzerInput(prefix, 'MinChange', row.minChange, 'Minimum (metric units)', 2);
+    result += analyzerInput(prefix, 'MaxChange', row.maxChange, 'Maximum (metric units)', 2);
   } else if (kind === 'volume') {
     result += '<div class="col-md-4"><label class="col-form-label">24h Volume in ' +
       analyzerAttribute(row.mainMarket) + '</label></div>';

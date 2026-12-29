@@ -27,9 +27,28 @@ namespace Core.MarketAnalyzer.MarketData
     public List<string> GlobalSymbols { get; set; } = new List<string>();
     public List<string> AssetSymbols { get; set; } = new List<string>();
     public Dictionary<string, MetricDeltaObservation> VolumeDeltas { get; set; } = new Dictionary<string, MetricDeltaObservation>(StringComparer.OrdinalIgnoreCase);
+    public SortedDictionary<int, MarketTrendMonitorDelta> DeltasByMinutes { get; set; } = new();
     public Dictionary<string, FeatureValueSnapshot> MarketMetrics { get; set; } =
       new Dictionary<string, FeatureValueSnapshot>(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, Dictionary<string, FeatureValueSnapshot>> AssetMetrics { get; set; } =
       new Dictionary<string, Dictionary<string, FeatureValueSnapshot>>(StringComparer.OrdinalIgnoreCase);
+  }
+
+  // Publish only the evaluated differences. A null value denotes a requested
+  // comparison with no usable result, as distinct from an unrequested metric.
+  public sealed class MarketTrendMonitorDelta
+  {
+    public Dictionary<string, double?> MarketMetrics { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, Dictionary<string, double?>> AssetMetrics { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool TryGet(string metric, string symbol, out double? value)
+    {
+      value = null;
+      string name = MarketTrendMetrics.Normalize(metric);
+      if (!MarketTrendMetrics.TryGetScope(name, out var scope)) return false;
+      if (!String.IsNullOrWhiteSpace(symbol) && scope != MarketTrendMetricScope.Global)
+        return AssetMetrics.TryGetValue(symbol, out var market) && market.TryGetValue(name, out value);
+      return MarketMetrics.TryGetValue(name, out value);
+    }
   }
 }

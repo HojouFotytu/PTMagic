@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
+using Core.MarketAnalyzer.MarketData;
 using Newtonsoft.Json;
 
 namespace Monitor.Configuration
@@ -63,6 +64,8 @@ namespace Monitor.Configuration
         kind = single && (trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume) ? "volume"
           : single && trigger.AgeDaysLowerThan > 0 ? "age" : "metric",
         metric = trigger.Metric,
+        isDelta = MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation),
+        deltaLookbackMinutes = PropertyValue(trigger.DeltaLookbackMinutes),
         tag = trigger.Tag,
         minChange = trigger.MinChange == Constants.MinTrendChange ? "" : Number(trigger.MinChange),
         maxChange = trigger.MaxChange == Constants.MaxTrendChange ? "" : Number(trigger.MaxChange),
@@ -84,6 +87,8 @@ namespace Monitor.Configuration
         kind = trigger.HoursSinceTriggered > 0 ? "hours"
           : trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume ? "volume" : "metric",
         metric = trigger.Metric,
+        isDelta = MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation),
+        deltaLookbackMinutes = PropertyValue(trigger.DeltaLookbackMinutes),
         tag = trigger.Tag,
         minChange = trigger.MinChange == Constants.MinTrendChange ? "" : Number(trigger.MinChange),
         maxChange = trigger.MaxChange == Constants.MaxTrendChange ? "" : Number(trigger.MaxChange),

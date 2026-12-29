@@ -77,16 +77,17 @@ namespace Core.MarketAnalyzer.MarketData
         if (analysis.TrendMinutes <= 0 || analysis.CalculatedAtUtc == default ||
             analysis.ExpectedClosedCandleTimeUtc == default || analysis.AssetMetrics == null)
           continue;
+        MarketTrendDeltaAnalysisSnapshot root = null;
+        deltas?.TryGetValue(analysis.MarketTrendName, out root);
+        var comparisonsByTime = root == null ? Array.Empty<MarketTrendDeltaAnalysisSnapshot>() :
+          root.AdditionalLookbacks.Values.Prepend(root).Where(item => item.AssetMetrics.Count > 0).ToArray();
         foreach (string symbol in analysis.AssetSymbols.Distinct(StringComparer.OrdinalIgnoreCase))
         {
           if (!analysis.AssetMetrics.TryGetValue(symbol, out var values) || values == null)
             continue;
-          MarketTrendDeltaAnalysisSnapshot delta = null;
-          deltas?.TryGetValue(analysis.MarketTrendName, out delta);
-          IReadOnlyDictionary<string, MetricDeltaObservation> comparisons = null;
-          delta?.AssetMetrics.TryGetValue(symbol, out comparisons);
           if (!values.Values.Any(v => v != null && !v.IsValid && !v.IsStale && !v.IsNoTrades) &&
-              !(comparisons?.Values.Any(v => v?.Delta != null && !v.Delta.IsValid && !v.Delta.IsStale) ?? false))
+              !comparisonsByTime.Any(item => item.AssetMetrics.TryGetValue(symbol, out var readings) &&
+                readings.Values.Any(v => v?.Delta != null && !v.Delta.IsValid && !v.Delta.IsStale)))
             continue;
           DateTimeOffset? listed = onboardDate(symbol);
           if (!listed.HasValue || listed.Value <= DateTimeOffset.UnixEpoch ||
@@ -115,25 +116,28 @@ namespace Core.MarketAnalyzer.MarketData
           // Verify the historical measurement using its own calculation window
           // and benchmark. The CURRENT source series must still be continuous
           // from the exchange listing through the raid's latest closed candle.
-          var previous = delta?.PreviousAnalysis;
-          if (previous == null || comparisons == null ||
-              !previous.AssetMetrics.TryGetValue(symbol, out var priorValues)) continue;
-          foreach (var comparison in comparisons)
+          foreach (var delta in comparisonsByTime)
           {
-            var observation = comparison.Value;
-            if (observation?.Delta == null || observation.Delta.IsValid || observation.Delta.IsStale ||
-                observation.Current == null || observation.Previous == null) continue;
-            bool currentExpected = output.IsExpected(symbol, analysis.MarketTrendName, comparison.Key);
-            bool priorExpected = !observation.Previous.IsValid && !observation.Previous.IsStale &&
-              !observation.Previous.IsNoTrades &&
-              IsPrelistingShortage(previous, priorValues, comparison.Key,
-                observation.Previous.InvalidReason, listed.Value, interval);
-            if ((observation.Current.IsValid || currentExpected) &&
-                (observation.Previous.IsValid || priorExpected) && (currentExpected || priorExpected))
+            var previous = delta.PreviousAnalysis;
+            if (previous == null || !delta.AssetMetrics.TryGetValue(symbol, out var comparisons) ||
+                !previous.AssetMetrics.TryGetValue(symbol, out var priorValues)) continue;
+            foreach (var comparison in comparisons)
             {
-              output._deltaUnavailable.Add(symbol + "|" + Key(analysis.MarketTrendName, comparison.Key));
-              // Distinct key prevents historical-only absence masking a current failure.
-              output.Add(symbol, analysis.MarketTrendName, comparison.Key + "|Delta", listed.Value);
+              var observation = comparison.Value;
+              if (observation?.Delta == null || observation.Delta.IsValid || observation.Delta.IsStale ||
+                  observation.Current == null || observation.Previous == null) continue;
+              bool currentExpected = output.IsExpected(symbol, analysis.MarketTrendName, comparison.Key);
+              bool priorExpected = !observation.Previous.IsValid && !observation.Previous.IsStale &&
+                !observation.Previous.IsNoTrades &&
+                IsPrelistingShortage(previous, priorValues, comparison.Key,
+                  observation.Previous.InvalidReason, listed.Value, interval);
+              if ((observation.Current.IsValid || currentExpected) &&
+                  (observation.Previous.IsValid || priorExpected) && (currentExpected || priorExpected))
+              {
+                output._deltaUnavailable.Add(symbol + "|" + Key(analysis.MarketTrendName, comparison.Key));
+                // Distinct key prevents historical-only absence masking a current failure.
+                output.Add(symbol, analysis.MarketTrendName, comparison.Key + "|Delta", listed.Value);
+              }
             }
           }
         }

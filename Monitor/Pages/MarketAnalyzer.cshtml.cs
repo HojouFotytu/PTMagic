@@ -10,6 +10,7 @@ using Core.MarketAnalyzer;
 using Core.MarketAnalyzer.MarketData;
 using Newtonsoft.Json;
 using System.Globalization;
+using Monitor._Internal;
 
 namespace Monitor.Pages
 {
@@ -21,8 +22,6 @@ namespace Monitor.Pages
     public string TrendChartDataJSON = "";
     public double DataHours { get; set; }
     public Dictionary<string, string> MarketUnderlyingTypes { get; set; } = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
-
-    private const string MarketTrendAnalyticsSnapshotFileName = "MarketTrendAnalytics.json";
 
     public MarketTrendAnalyticsMonitorSnapshot Analytics { get; set; } = new MarketTrendAnalyticsMonitorSnapshot();
     public string AnalyticsLoadError { get; set; } = "";
@@ -311,7 +310,7 @@ namespace Monitor.Pages
               ColorClass = InlineAssetMetricColor(metric, feature),
               Tooltip = feature == null
                 ? "Metric was calculated but no value was published for this MarketTrend."
-                : MetricFeatureTooltip(snapshot, metric, feature)
+                : MetricFeatureTooltip(snapshot, metric, feature, market)
             });
           }
 
@@ -584,9 +583,14 @@ namespace Monitor.Pages
       };
     }
 
-    private string MetricFeatureTooltip(MarketTrendAnalyticsMonitorTrend trend, string metric, FeatureValueSnapshot feature)
+    private string MetricFeatureTooltip(MarketTrendAnalyticsMonitorTrend trend, string metric, FeatureValueSnapshot feature,
+      string market = null)
     {
       string detail = FeatureTooltip(feature);
+      if (trend?.DeltasByMinutes != null)
+        foreach (var item in trend.DeltasByMinutes)
+          if (item.Value.TryGet(metric, market, out var value))
+            detail += ". " + AnalyticsDisplay.DeltaLabel(item.Key) + " = " + AnalyticsDisplay.DeltaValue(metric, value);
       if (trend == null || feature == null || !FuturesFundingFeatureEngine.IsSettledMetric(metric)) return detail;
       int minutes = trend.FundingLookbackMinutes ?? trend.TrendMinutes;
       string age = "";
@@ -630,25 +634,8 @@ namespace Monitor.Pages
 
     private void LoadMarketTrendAnalytics()
     {
-      string path = Path.Combine(PTMagicBasePath, Constants.PTMagicPathData, MarketTrendAnalyticsSnapshotFileName);
-      if (!System.IO.File.Exists(path))
-      {
-        AnalyticsLoadError = "No MarketTrend analytics snapshot has been written yet. Run the Analyzer with one or more MarketTrend Metrics enabled.";
-        return;
-      }
-
-      try
-      {
-        MarketTrendAnalyticsMonitorSnapshot snapshot = JsonConvert.DeserializeObject<MarketTrendAnalyticsMonitorSnapshot>(System.IO.File.ReadAllText(path));
-        if (snapshot != null)
-        {
-          Analytics = snapshot;
-        }
-      }
-      catch (Exception ex)
-      {
-        AnalyticsLoadError = "Unable to read MarketTrendAnalytics.json: " + ex.Message;
-      }
+      Analytics = AnalyticsDisplay.ReadSnapshot(PTMagicBasePath, out string error) ?? new MarketTrendAnalyticsMonitorSnapshot();
+      AnalyticsLoadError = error;
     }
 
 

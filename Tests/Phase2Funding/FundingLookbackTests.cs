@@ -68,6 +68,25 @@ internal static class FundingLookbackTests
       MarketTrendName = trend.Name, MarketTrendRelation = "Delta", Metric = "FundingSum" } } } };
     Check(FuturesFundingDataService.RequiredHorizonMinutes(trends, settings) == 137,
       "SMS OffTrigger Delta must support a shorter, unaligned lookback");
+    settings.SingleMarketSettings[0].OffTriggers[0].DeltaLookbackMinutes = 7;
+    Check(FuturesFundingDataService.RequiredHorizonMinutes(trends, settings) == 24,
+      "the explicit off-trigger offset replaces the H2 comparison without changing the 17m settlement window");
+
+    trend.Metrics = "FundingSum,NegativeFundingPressure,MedianProjectedFundingCostInPriorATR";
+    trend.FundingLookbackMinutes = 720;
+    trigger.DeltaLookbackMinutes = 15;
+    settings.SingleMarketSettings[0].Triggers = new()
+    {
+      new() { MarketTrendName = trend.Name, MarketTrendRelation = "Delta", Metric = "FundingSum", DeltaLookbackMinutes = 3017 },
+      new() { MarketTrendName = trend.Name, MarketTrendRelation = "Delta", Metric = "NegativeFundingPressure", DeltaLookbackMinutes = 193 }
+    };
+    var offsets = MarketTrendDeltaSelection.LongestLookbacks(MarketTrendDeltaSelection.GroupByLookback(trend, settings));
+    var windows = MarketTrendHistoryRequirements.Describe(trend, MarketTrendMetrics.ParseEnabled(trend),
+      Interval, Settlement, deltaLookbacks: offsets).ToDictionary(r => r.Metric, r => r.FundingWindowMinutes);
+    Check(windows["FundingSum"] == 720 + 3017 && windows["NegativeFundingPressure"] == 1440 + 193 &&
+        windows["MedianProjectedFundingCostInPriorATR"] == 2880 + 15 &&
+        FuturesFundingDataService.RequiredHorizonMinutes(trends, settings) == 720 + 3017,
+      "each funding metric needs its own history plus its deepest offset, covered by one shared horizon");
   }
 
   public static async Task Run()
@@ -139,6 +158,15 @@ internal static class FundingLookbackTests
     Near(fast["FundingRate"].Delta, .01, "a new regular settlement permits a Delta");
     Check(fast["FundingRate"].PreviousSourceDataTimestampUtc == Settlement &&
       fast["FundingRate"].Current.SourceDataTimestampUtc == Settlement.AddHours(2), "actual hourly timestamps");
+    MetricDeltaObservation EarlierRate(int offset) => MarketTrendDeltaEngine.Calculate(extended,
+      new[] { "FundingRate" }, current, store, Interval, fundingData: data,
+      deltaLookbackMinutes: offset).AssetMetrics[names[0]]["FundingRate"];
+    var custom = EarlierRate(17);
+    Check(custom.PreviousSourceDataTimestampUtc == Settlement.AddHours(1),
+      "the 17m comparison uses the last regular settlement at the exact earlier pin");
+    Near(custom.Delta, .01, "17m comparison across a settlement");
+    Check(!EarlierRate(1).Delta.IsValid && !EarlierRate(2000).Delta.IsValid,
+      "a repeated settlement or uncovered earlier window cannot produce a Delta");
     foreach (var repeated in new[] { delta.AssetMetrics[names[6]]["FundingRate"],
       delta.MarketMetrics["NegativeFundingBreadth"], delta.MarketMetrics["NegativeFundingPressure"] })
       Check(repeated.Previous.IsValid && repeated.PreviousSourceDataTimestampUtc == Settlement &&

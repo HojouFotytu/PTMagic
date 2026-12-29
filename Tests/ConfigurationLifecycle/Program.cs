@@ -269,6 +269,7 @@ internal static partial class Program
         }
         finally { field.SetValue(null, original); }
       });
+      TestDeltaTriggerLookbacks();
       Check("global Delta trigger selects historical change, not current absolute value", () =>
       {
         using var fixture = new Fixture();

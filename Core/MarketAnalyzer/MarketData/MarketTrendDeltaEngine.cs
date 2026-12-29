@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using Core.Main.DataObjects.PTMagicData;
 
 namespace Core.MarketAnalyzer.MarketData
 {
@@ -10,12 +11,19 @@ namespace Core.MarketAnalyzer.MarketData
     public FeatureValueSnapshot Current { get; init; }
     public FeatureValueSnapshot Previous { get; init; }
     public FeatureValueSnapshot Delta { get; init; }
-    public DateTimeOffset? PreviousSourceDataTimestampUtc => Previous?.SourceDataTimestampUtc;
+    internal bool UsesReturnClose { get; init; }
+    public DateTimeOffset? PreviousSourceDataTimestampUtc =>
+      UsesReturnClose ? Previous?.ReturnCloseUtc : Previous?.SourceDataTimestampUtc;
   }
 
   public sealed class MarketTrendDeltaAnalysisSnapshot
   {
     public string MarketTrendName { get; init; } = "";
+    public int LookbackMinutes { get; init; }
+    // The root holds the legacy trend-length comparison, if requested.
+    // A missing offset must never fall back to that comparison.
+    public IReadOnlyDictionary<int, MarketTrendDeltaAnalysisSnapshot> AdditionalLookbacks { get; internal set; } =
+      new Dictionary<int, MarketTrendDeltaAnalysisSnapshot>();
     public DateTimeOffset PreviousAsOfUtc { get; init; }
     internal MarketTrendAnalysisSnapshot PreviousAnalysis { get; init; }
     public IReadOnlyDictionary<string, MetricDeltaObservation> MarketMetrics { get; init; } =
@@ -23,9 +31,13 @@ namespace Core.MarketAnalyzer.MarketData
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, MetricDeltaObservation>> AssetMetrics { get; init; } =
       new Dictionary<string, IReadOnlyDictionary<string, MetricDeltaObservation>>(StringComparer.OrdinalIgnoreCase);
 
-    public bool TryGet(string metric, string marketSymbol, out MetricDeltaObservation observation)
+    public bool TryGet(string metric, string marketSymbol, out MetricDeltaObservation observation,
+      int? deltaLookbackMinutes = null)
     {
       observation = null;
+      if (deltaLookbackMinutes is int minutes && minutes != LookbackMinutes)
+        return AdditionalLookbacks.TryGetValue(minutes, out var selected) &&
+          selected.TryGet(metric, marketSymbol, out observation);
       if (!MarketTrendMetrics.TryGetScope(metric, out MarketTrendMetricScope scope))
         return false;
       if (!String.IsNullOrWhiteSpace(marketSymbol) &&
@@ -40,16 +52,40 @@ namespace Core.MarketAnalyzer.MarketData
   }
 
   /// <summary>
-  /// One configured MarketTrend duration separates two source-valid observations.
-  /// Rolling metrics use separated rolling endpoints; completed-period metrics
-  /// resolve to successive completed periods through their existing calculators.
+  /// Change the observation time without changing the underlying metric.
+  /// Completed-period metrics must resolve to distinct source observations.
   /// The historical calculation reuses the CURRENT frozen eligible population,
   /// preventing membership changes from masquerading as metric changes.
   /// </summary>
   public static class MarketTrendDeltaEngine
   {
+    public static MarketTrendDeltaAnalysisSnapshot CalculateGroups(
+      MarketTrend trend, IReadOnlyDictionary<int, IReadOnlyCollection<string>> groups,
+      MarketTrendAnalysisSnapshot current, MarketDataStore store, TimeSpan interval,
+      string benchmarkSymbol = "BTCUSDT", int? configuredStoreDataMaxHours = null,
+      string exchangeName = "BinanceFutures", FuturesFundingDataService fundingData = null,
+      Func<string, DateTimeOffset?> onboardDate = null)
+    {
+      MarketTrendDeltaAnalysisSnapshot primary = null;
+      var additional = new Dictionary<int, MarketTrendDeltaAnalysisSnapshot>();
+      foreach (var group in groups)
+      {
+        var comparison = Calculate(trend, group.Value, current, store, interval, benchmarkSymbol,
+          configuredStoreDataMaxHours, exchangeName, fundingData, onboardDate, group.Key);
+        if (group.Key == trend.TrendMinutes) primary = comparison;
+        else additional.Add(group.Key, comparison);
+      }
+
+      primary ??= new MarketTrendDeltaAnalysisSnapshot
+      {
+        MarketTrendName = trend.Name, LookbackMinutes = trend.TrendMinutes
+      };
+      primary.AdditionalLookbacks = new ReadOnlyDictionary<int, MarketTrendDeltaAnalysisSnapshot>(additional);
+      return primary;
+    }
+
     public static MarketTrendDeltaAnalysisSnapshot Calculate(
-      Core.Main.DataObjects.PTMagicData.MarketTrend trend,
+      MarketTrend trend,
       IReadOnlyCollection<string> requestedMetrics,
       MarketTrendAnalysisSnapshot current,
       MarketDataStore store,
@@ -57,7 +93,8 @@ namespace Core.MarketAnalyzer.MarketData
       string benchmarkSymbol = "BTCUSDT",
       int? configuredStoreDataMaxHours = null,
       string exchangeName = "BinanceFutures",
-      FuturesFundingDataService fundingData = null, Func<string, DateTimeOffset?> onboardDate = null)
+      FuturesFundingDataService fundingData = null, Func<string, DateTimeOffset?> onboardDate = null,
+      int? deltaLookbackMinutes = null)
     {
       if (trend == null) throw new ArgumentNullException(nameof(trend));
       if (current == null) throw new ArgumentNullException(nameof(current));
@@ -68,7 +105,12 @@ namespace Core.MarketAnalyzer.MarketData
         .Where(MarketTrendMetrics.IsKnown).ToArray();
       onboardDate ??= String.Equals(exchangeName, "BinanceFutures", StringComparison.OrdinalIgnoreCase)
         ? (Func<string, DateTimeOffset?>)Core.MarketAnalyzer.BinanceFuturesMarketUniverse.GetOnboardDateUtc : null;
-      DateTimeOffset previousAsOfUtc = current.CalculatedAtUtc.AddMinutes(-trend.TrendMinutes);
+      int minutes = deltaLookbackMinutes ?? trend.TrendMinutes;
+      if (minutes <= 0) throw new ArgumentOutOfRangeException(nameof(deltaLookbackMinutes));
+      if (TimeSpan.FromMinutes(minutes).Ticks % interval.Ticks != 0 &&
+          requested.Any(metric => !FuturesFundingFeatureEngine.IsSettledMetric(metric)))
+        throw new ArgumentException("Delta lookback must align with the candle interval.", nameof(deltaLookbackMinutes));
+      DateTimeOffset previousAsOfUtc = current.CalculatedAtUtc.AddMinutes(-minutes);
 
       MarketTrendAnalysisSnapshot previous = requested.Length == 0 ? null
         : MarketTrendAnalyticsEngine.Calculate(
@@ -129,6 +171,7 @@ namespace Core.MarketAnalyzer.MarketData
       return new MarketTrendDeltaAnalysisSnapshot
       {
         MarketTrendName = trend.Name,
+        LookbackMinutes = minutes,
         PreviousAsOfUtc = previousAsOfUtc,
         PreviousAnalysis = previous,
         MarketMetrics = new ReadOnlyDictionary<string, MetricDeltaObservation>(global),
@@ -144,16 +187,20 @@ namespace Core.MarketAnalyzer.MarketData
         item != null && item.IsValid && !item.IsStale &&
         item.Value.HasValue && double.IsFinite(item.Value.Value);
 
+      // A shared ATR timestamp does not imply a shared rolling return.
+      // Only use distinct, verified price closes, never the raid clock.
+      bool useReturnClose = current?.SourceDataTimestampUtc == previous?.SourceDataTimestampUtc &&
+        current?.ReturnCloseUtc > previous?.ReturnCloseUtc;
       if (!IsUsable(current))
         invalid = "Current measurement is unavailable: " +
           (current?.InvalidReason ?? "missing source value.");
       else if (!IsUsable(previous))
-        invalid = "Previous MarketTrend-duration measurement is unavailable: " +
+        invalid = "Previous measurement is unavailable: " +
           (previous?.InvalidReason ?? "missing historical source value.");
       else if (!current.SourceDataTimestampUtc.HasValue ||
         !previous.SourceDataTimestampUtc.HasValue)
         invalid = "Delta requires exact source timestamps for both observations.";
-      else if (previous.SourceDataTimestampUtc.Value >= current.SourceDataTimestampUtc.Value)
+      else if (!useReturnClose && previous.SourceDataTimestampUtc.Value >= current.SourceDataTimestampUtc.Value)
         invalid = "Delta cannot compare repeated or out-of-order source observations.";
 
       double? difference = null;
@@ -167,6 +214,7 @@ namespace Core.MarketAnalyzer.MarketData
       }
       return new MetricDeltaObservation
       {
+        UsesReturnClose = useReturnClose,
         Current = current,
         Previous = previous,
         Delta = new FeatureValueSnapshot
@@ -175,7 +223,7 @@ namespace Core.MarketAnalyzer.MarketData
           IsValid = difference.HasValue,
           IsStale = current?.IsStale == true || previous?.IsStale == true,
           CalculatedAtUtc = asOfUtc,
-          SourceDataTimestampUtc = current?.SourceDataTimestampUtc,
+          SourceDataTimestampUtc = useReturnClose ? current.ReturnCloseUtc : current?.SourceDataTimestampUtc,
           SampleCount = current?.SampleCount ?? 0,
           EligibleSampleCount = current?.EligibleSampleCount,
           CoveragePercent = current?.CoveragePercent,

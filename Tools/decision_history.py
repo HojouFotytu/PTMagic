@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 OBS_FIELDS = (
-    "MarketTrend", "Metric", "Market", "Relation", "Value", "Available",
+    "MarketTrend", "Metric", "Market", "Relation", "DeltaLookbackMinutes", "Value", "Available",
     "Reason", "SourceDataTimestampUtc", "PreviousSourceDataTimestampUtc",
     "CoveragePercent", "CurrentMatchedValue", "PreviousMatchedValue",
 )

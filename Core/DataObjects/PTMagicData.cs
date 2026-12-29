@@ -291,6 +291,10 @@ namespace Core.Main.DataObjects.PTMagicData
     [DefaultValue("Relative")]
     public string MarketTrendRelation { get; set; } = "Relative";
 
+    // Delta compares the same reading this many minutes earlier. Omit for TrendMinutes.
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? DeltaLookbackMinutes { get; set; }
+
     [DefaultValue(Constants.MaxTrendChange)]
     public double MaxChange { get; set; } = Constants.MaxTrendChange;
 
@@ -321,6 +325,10 @@ namespace Core.Main.DataObjects.PTMagicData
 
     [DefaultValue("Relative")]
     public string MarketTrendRelation { get; set; } = "Relative";
+
+    // Delta compares the same reading this many minutes earlier. Omit for TrendMinutes.
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? DeltaLookbackMinutes { get; set; }
 
     [DefaultValue(Constants.MaxTrendChange)]
     public double MaxChange { get; set; } = Constants.MaxTrendChange;
@@ -455,6 +463,8 @@ namespace Core.Main.DataObjects.PTMagicData
     public string Tag { get; set; } = "";
     public string MarketTrendName { get; set; } = "";
     public string Metric { get; set; } = "";
+    public string MarketTrendRelation { get; set; } = "";
+    public int? DeltaLookbackMinutes { get; set; }
     // Distinguishes an explicitly selected metric from a legacy trend trigger
     // whose omitted Metric is evaluated through the implicit PriceTrend.
     public bool MetricWasExplicit { get; set; } = false;

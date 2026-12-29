@@ -72,12 +72,8 @@ namespace Core.MarketAnalyzer.MarketData
         foreach (MarketTrendAnalysisSnapshot analysis in validAnalyses
           .OrderBy(analysis => analysis.MarketTrendName, StringComparer.OrdinalIgnoreCase))
         {
-          var item = ToMonitorTrend(analysis);
-          if (BinanceFuturesAnalyticsRuntime.CurrentDeltaAnalyses.TryGetValue(analysis.MarketTrendName, out var delta) &&
-              delta.PreviousAsOfUtc == analysis.CalculatedAtUtc.AddMinutes(-analysis.TrendMinutes))
-            item.VolumeDeltas = delta.MarketMetrics.Where(pair => VolumeDistributionCoverage.IsMetric(pair.Key))
-              .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-          monitorSnapshot.Trends[analysis.MarketTrendName] = item;
+          BinanceFuturesAnalyticsRuntime.CurrentDeltaAnalyses.TryGetValue(analysis.MarketTrendName, out var delta);
+          monitorSnapshot.Trends[analysis.MarketTrendName] = ToMonitorTrend(analysis, delta);
         }
 
         string snapshotPath = GetSnapshotPath();
@@ -103,7 +99,8 @@ namespace Core.MarketAnalyzer.MarketData
         SnapshotFileName);
     }
 
-    private static MarketTrendAnalyticsMonitorTrend ToMonitorTrend(MarketTrendAnalysisSnapshot analysis)
+    public static MarketTrendAnalyticsMonitorTrend ToMonitorTrend(MarketTrendAnalysisSnapshot analysis,
+      MarketTrendDeltaAnalysisSnapshot delta)
     {
       MarketTrendAnalyticsMonitorTrend result = new MarketTrendAnalyticsMonitorTrend
       {
@@ -134,7 +131,33 @@ namespace Core.MarketAnalyzer.MarketData
           StringComparer.OrdinalIgnoreCase);
       }
 
+      if (delta != null)
+      {
+        AddDelta(analysis.TrendMinutes, delta);
+        foreach (var lookback in delta.AdditionalLookbacks) AddDelta(lookback.Key, lookback.Value);
+      }
       return result;
+
+      void AddDelta(int minutes, MarketTrendDeltaAnalysisSnapshot comparison)
+      {
+        if (comparison == null || minutes <= 0 ||
+            comparison.PreviousAsOfUtc != analysis.CalculatedAtUtc.AddMinutes(-minutes) ||
+            (comparison.MarketMetrics.Count == 0 && comparison.AssetMetrics.Count == 0)) return;
+
+        if (minutes == analysis.TrendMinutes)
+          result.VolumeDeltas = comparison.MarketMetrics.Where(pair => VolumeDistributionCoverage.IsMetric(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+
+        double? Value(MetricDeltaObservation observation) =>
+          observation?.Delta is { IsValid: true, IsStale: false, Value: double number } feature &&
+          feature.CalculatedAtUtc == analysis.CalculatedAtUtc && double.IsFinite(number) ? number : null;
+        var values = new MarketTrendMonitorDelta();
+        foreach (var metric in comparison.MarketMetrics) values.MarketMetrics[metric.Key] = Value(metric.Value);
+        foreach (var asset in comparison.AssetMetrics)
+          values.AssetMetrics[asset.Key] = asset.Value.ToDictionary(metric => metric.Key, metric => Value(metric.Value),
+            StringComparer.OrdinalIgnoreCase);
+        result.DeltasByMinutes[minutes] = values;
+      }
     }
   }
 }

@@ -59,6 +59,26 @@ internal static class Program
         Require(saved[0].TrendMinutes == 120 && saved[0].FundingLookbackMinutes == 720 &&
           saved[1].FundingLookbackMinutes == null);
       });
+      Run("Delta lookbacks stay distinct even when they reach the same closed candle", directory =>
+      {
+        var raid = Record("aligned-deltas");
+        // At 10:05 both 09:50 and 09:35 use the same 09:30 close.
+        var closed = new DateTimeOffset(2026, 12, 29, 10, 0, 0, TimeSpan.Zero);
+        raid.MetricInputs = new int?[] { 15, 30, 15, null }.Select((minutes, i) => new DecisionMetricInput
+        {
+          Scope = "GlobalSetting", SettingName = "Monitor", TriggerId = "#" + (i + 1),
+          MarketTrend = "M30", Metric = "MedianATRP", Relation = "Delta", DeltaLookbackMinutes = minutes,
+          SourceDataTimestampUtc = closed, PreviousSourceDataTimestampUtc = closed.AddMinutes(-30),
+          Value = 0.25, Available = true
+        }).ToArray();
+        string path = new DecisionHistoryWriter(directory).Append(raid, 30);
+        var raw = JObject.Parse(ReadRaw(path));
+        Require(raw["Observations"]!.Count() == 3 && raw["TriggerInputs"]!.Count() == 4);
+        // Legacy schema 2 observations without this field still decode without inventing a duration.
+        Require(raw["Observations"]![2]!["DeltaLookbackMinutes"] == null);
+        var restored = Read(path).Single();
+        Require(JsonConvert.SerializeObject(restored.MetricInputs) == JsonConvert.SerializeObject(raid.MetricInputs));
+      });
       Run("atomic compressed raids are independently readable with exact UTC filenames", directory =>
       {
         var writer = new DecisionHistoryWriter(directory);
@@ -304,16 +324,37 @@ internal static class Program
         delivery.SaveConfirmed(path);
         Require(File.ReadAllText(path) == before && delivery.Confirmed.AppliedSettingName == "LIVE");
       });
+      Run("raid capture records effective Delta lookbacks even for unavailable observations", directory =>
+      {
+        WithRaid(directory, magic =>
+        {
+          var trend = new MarketTrend { Name = "M30", TrendMinutes = 30 };
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", null, "Delta",
+            null, "Missing history", "GlobalSetting", "Global", "#1", null);
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "Delta",
+            null, "Missing history", "SMS activation", "SMS", "#1", 15);
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "Delta",
+            null, "Missing history", "SMS OffTrigger", "SMS", "#1", 60);
+          Invoke(magic, "RecordDecisionHistory", "");
+          var inputs = Read(Directory.GetFiles(Path.Combine(directory, "_data", "DecisionHistory"), "*.jsonl.gz").Single())
+            .Single().MetricInputs.ToDictionary(input => input.Scope);
+          Require(inputs["GlobalSetting"].DeltaLookbackMinutes == 30);
+          Require(inputs["SMS activation"].DeltaLookbackMinutes == 15);
+          Require(inputs["SMS OffTrigger"].DeltaLookbackMinutes == 60);
+          Require(inputs.Values.All(input => !input.Available && input.Value == null &&
+            input.PreviousSourceDataTimestampUtc == null));
+        });
+      });
       Run("actual raid capture preserves separate RelativeTrigger inputs", directory =>
       {
         WithRaid(directory, magic =>
         {
           var trend = new MarketTrend { Name = "SameTrend" };
-          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", 1.5, "", "SMS OffTrigger", "First", "#1");
-          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", -2.5, "", "SMS OffTrigger", "Second", "#1");
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", 1.5, "", "SMS OffTrigger", "First", "#1", null);
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", -2.5, "", "SMS OffTrigger", "Second", "#1", null);
           Invoke(magic, "RecordDecisionHistory", "");
           var record = Read(Directory.GetFiles(Path.Combine(directory, "_data", "DecisionHistory"), "*.jsonl.gz").Single()).Single();
-          Require(record.MetricInputs.Length == 2);
+          Require(record.MetricInputs.Length == 2 && record.MetricInputs.All(input => input.DeltaLookbackMinutes == null));
           Require(record.MetricInputs.Single(input => input.SettingName == "First").Value == 1.5);
           Require(record.MetricInputs.Single(input => input.SettingName == "Second").Value == -2.5);
         });

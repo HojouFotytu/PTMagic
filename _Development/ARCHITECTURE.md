@@ -5,9 +5,34 @@
 ## How a raid works
 
 1. **Collect.** The [market data service](../Core/MarketAnalyzer/MarketData/MarketDataService.cs) reuses cached candles and fills gaps. The [Binance analytics runtime](../Core/MarketAnalyzer/MarketData/BinanceFuturesAnalyticsRuntime.cs) fixes a common observation time so a slow refresh cannot compare symbols from different closes.
-2. **Measure.** Each MarketTrend selects [eligible markets](../Core/MarketAnalyzer/MarketData/MarketTrendPopulationSelector.cs). [Delta](../Core/MarketAnalyzer/MarketData/MarketTrendDeltaEngine.cs) compares the same population one trend period apart. A change in membership alone should never look like a change in market direction.
+2. **Measure.** Each MarketTrend selects [eligible markets](../Core/MarketAnalyzer/MarketData/MarketTrendPopulationSelector.cs). [Delta](../Core/MarketAnalyzer/MarketData/MarketTrendDeltaEngine.cs) compares the same population at two observation times. Each Delta trigger can choose the time between them. A change in membership alone should never look like a change in market direction.
 3. **Select.** Core evaluates ordinary Globals in configuration order and takes the first confirmed match. Single Market Settings (SMS) apply per-symbol overrides. [Trigger logic](../Core/MarketAnalyzer/MarketData/ThreeValuedTriggerLogic.cs) preserves unavailable inputs. An unavailable OffTrigger result leaves an active SMS in place.
 4. **Deliver.** Core sends the compiled PAIRS, DCA and INDICATORS together. The [delivery coordinator](../Core/ProfitTrailer/ConfigurationDelivery.cs) tracks the selected configuration separately from the last one ProfitTrailer acknowledged. Partial failure leaves delivery pending so Core can retry. TestMode keeps a separate preview.
+
+## Delta lookback
+
+In **Analyzer Settings**, choose **Delta** on a Global trigger, SMS trigger or SMS OffTrigger. Enter **Delta lookback (min)** or leave it blank for one trend duration. The optional JSON property is `DeltaLookbackMinutes`. Held-market defense rules use the same Global trigger syntax.
+
+For example, enable `MedianPriceTrend` on a 30-minute MarketTrend named `M30`. This Global trigger matches when the median 30-minute return is lower than it was 15 minutes ago.
+
+```json
+{
+  "Tag": "M30Falling",
+  "MarketTrendName": "M30",
+  "Metric": "MedianPriceTrend",
+  "MarketTrendRelation": "Delta",
+  "DeltaLookbackMinutes": 15,
+  "MaxChange": 0
+}
+```
+
+At a 10:30 close, PTMagic compares the 10:00–10:30 reading with 09:45–10:15. Add more triggers with different tags to compare that same reading over 30 or 60 minutes in one expression. The Analyzer calculates each requested combination once per raid and shares it across settings. For this example the 60-minute comparison needs 90 minutes of price history plus the starting close.
+
+- Use positive whole minutes. For candle-based metrics choose a multiple of the selected 3- or 5-minute candle interval. Settled funding accepts whole minutes independently. Age, volume-only and elapsed-time triggers do not accept the field. Metrics based on recorded breadth or volume events still exclude Delta.
+- A completed-period reading such as 30-minute taker flow can still refer to the same bar at 10:20 and 10:05. In that case Delta is unavailable. A rolling return can change between those times, including when measured in units of an unchanged ATR.
+- Missing or stale data and repeated source observations give `UNAVAILABLE`. Equal values from distinct observations give zero. If the entire OffTrigger expression is unresolved, the persistent SMS stays active.
+- Check any `StoreDataMaxHours` warning when extending a comparison. PTMagic checks candle retention against the longest comparison for each metric and requests enough funding history for all active comparisons. The live candle limit still controls indicator seeds.
+- The Monitor shows the length alongside the change. The Global Settings Log uses the readings saved at selection. The raid log includes matched Global triggers, with individual SMS evaluations at debug level. Decision history records the effective length and source timestamps.
 
 ## Settled funding lookback
 
@@ -26,14 +51,14 @@ For example, this trend measures price over two hours and looks back twelve hour
 
 Each observation includes settlements strictly after the start of its lookback and through its own analysis time. Rate, median and breadth use the latest regular settlement per market. `FundingSum` totals all regular payments in that window. A verified window without a regular payment gives a zero sum and an unavailable latest rate. Incomplete history stays unavailable. Global readings require at least 90% of selected markets.
 
-Pressure and comparisons against history need at least three regular settlements across twice the lookback, including one inside the current window. They use actual settlement intervals. Price, volume, ATR, projected funding and the time between Delta observations keep their original trend duration.
+Pressure and comparisons against history need at least three regular settlements across twice the lookback, including one inside the current window. They use actual settlement intervals. Price, volume, ATR and projected funding keep their original trend duration. Delta spacing is independent of the settlement window.
 
-| H2 with a 720-minute lookback | Current observation | Including Delta |
+| H2 with a 720-minute lookback | Current observation | With the default 120-minute Delta |
 | --- | ---: | ---: |
 | Rate, sum, median and breadth | 720 min | 840 min |
 | Pressure and comparisons against history | 1,440 min | 1,560 min |
 
-At 11:01 the H2 comparison uses 09:01. If both readings use the same 09:00 settlement, Delta is unavailable. Market-wide readings use the oldest of the contributing latest settlement times. Monitor tooltips show the lookback and source age at analysis. The raid log and decision history record any override.
+At 11:01 the default H2 comparison uses 09:01. If both readings use the same 09:00 settlement, Delta is unavailable. Market-wide readings use the oldest of the contributing latest settlement times. Monitor tooltips show the lookback and source age at analysis. The raid log and decision history record any override.
 
 PTMagic shares the longest required funding history across enabled metrics. Shortening retention also trims the intervals marked as verified. Widening it later requires verification of missing history, including after restart. On upgrade the first refresh rechecks coverage from version 1 funding caches. Keep the cache files in place.
 

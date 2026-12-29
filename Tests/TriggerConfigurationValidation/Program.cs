@@ -14,6 +14,7 @@ internal static class Program
       Valid("Global Delta relation uses an existing metric", settings => settings.GlobalSettings[0].Triggers[0].MarketTrendRelation = "Delta");
       Valid("SMS Delta relation uses an existing metric", settings => settings.SingleMarketSettings[0].Triggers[0].MarketTrendRelation = "Delta");
       Valid("SMS OffTrigger Delta uses an existing metric", settings => settings.SingleMarketSettings[0].OffTriggers[0].MarketTrendRelation = "Delta");
+      DeltaLookbackTests();
       Valid("simple AND permits omitted tags", settings => { settings.GlobalSettings[0].Triggers[0].Tag = ""; settings.GlobalSettings[0].TriggerConnection = "AND"; });
       Valid("simple OR is case insensitive and trims whitespace", settings => { settings.SingleMarketSettings[0].TriggerConnection = " or "; settings.SingleMarketSettings[0].OffTriggerConnection = " and "; });
       Valid("trend references are case insensitive", settings => settings.GlobalSettings[0].Triggers[0].MarketTrendName = "SHAREDTREND");
@@ -145,6 +146,108 @@ internal static class Program
     catch (Exception ex) { Console.Error.WriteLine("Trigger configuration validation FAILED: " + ex); return 1; }
   }
 
+  private static void DeltaLookbackTests()
+  {
+    static void Global(AnalyzerSettings s, int minutes, string metric = "Breadth")
+    {
+      var trigger = s.GlobalSettings[0].Triggers[0];
+      trigger.Metric = metric;
+      trigger.MarketTrendRelation = "Delta";
+      trigger.DeltaLookbackMinutes = minutes;
+    }
+    Valid("15m comparison on a 60m Global, independent from the raid interval", s =>
+    {
+      s.MarketAnalyzer.IntervalMinutes = 4;
+      Global(s, 15);
+    });
+    Valid("3m source supports 9m SMS and 99m off-trigger comparisons", s =>
+    {
+      s.MarketAnalyzer.CandleIntervalMinutes = 3;
+      var sms = s.SingleMarketSettings[0];
+      sms.Triggers[0].MarketTrendRelation = sms.OffTriggers[0].MarketTrendRelation = "Delta";
+      sms.Triggers[0].DeltaLookbackMinutes = 9;
+      sms.OffTriggers[0].DeltaLookbackMinutes = 99;
+    });
+    foreach (int minutes in new[] { -5, 0, 7, 2_147_483_645 })
+      Invalid("unusable candle comparison " + minutes, s => Global(s, minutes), "DeltaLookbackMinutes");
+    Invalid("non-Delta Global cannot set a lookback", s => s.GlobalSettings[0].Triggers[0].DeltaLookbackMinutes = 15,
+      "MarketTrendRelation 'Delta'");
+    Invalid("unsupported recorded metric", s =>
+    {
+      s.MarketAnalyzer.MarketTrends[0].Metrics += ",BreadthHighAgeMinutes";
+      Global(s, 15, "breadthhighageminutes");
+    }, "recorded history");
+    Invalid("SMS age cannot set a comparison", s =>
+    {
+      var trigger = s.SingleMarketSettings[0].Triggers[0];
+      trigger.MarketTrendRelation = "Delta";
+      trigger.AgeDaysLowerThan = 2;
+      trigger.DeltaLookbackMinutes = 15;
+    }, "numeric MarketTrend");
+    Invalid("SMS volume cannot set a comparison", s =>
+    {
+      var trigger = s.SingleMarketSettings[0].Triggers[0];
+      trigger.MarketTrendRelation = "Delta";
+      trigger.Min24hVolume = 1;
+      trigger.DeltaLookbackMinutes = 15;
+    }, "numeric MarketTrend");
+    Invalid("SMS timed off-trigger cannot set a comparison", s =>
+    {
+      var off = s.SingleMarketSettings[0].OffTriggers[0];
+      off.MarketTrendRelation = "Delta";
+      off.HoursSinceTriggered = 2;
+      off.DeltaLookbackMinutes = 15;
+    }, "OffTrigger #1 DeltaLookbackMinutes");
+    Invalid("SMS off-trigger must match the 3m source grid", s =>
+    {
+      s.MarketAnalyzer.CandleIntervalMinutes = 3;
+      var off = s.SingleMarketSettings[0].OffTriggers[0];
+      off.MarketTrendRelation = "Delta";
+      off.DeltaLookbackMinutes = 10;
+    }, "positive multiple of 3");
+    Valid("settled funding Delta permits unaligned minutes", s =>
+    {
+      s.MarketAnalyzer.MarketTrends[0].Metrics += ",NegativeFundingPressure";
+      Global(s, 17, "NegativeFundingPressure");
+    });
+    Invalid("projected funding Delta needs candles", s =>
+    {
+      s.MarketAnalyzer.MarketTrends[0].Metrics += ",MedianProjectedFundingCostInPriorATR";
+      Global(s, 17, "MedianProjectedFundingCostInPriorATR");
+    }, "positive multiple of 5");
+    Invalid("oversized funding Delta is a configuration error even with a settlement override", s =>
+    {
+      s.MarketAnalyzer.MarketTrends[0].Metrics += ",NegativeFundingPressure";
+      s.MarketAnalyzer.MarketTrends[0].FundingLookbackMinutes = 720;
+      Global(s, Int32.MaxValue, "NegativeFundingPressure");
+    }, "DeltaLookbackMinutes");
+    Warning("insufficient history reports the required store hours", s =>
+    {
+      s.MarketAnalyzer.StoreDataMaxHours = 1;
+      Global(s, 120);
+    }, "at least 3 hours");
+
+    var trend = new MarketTrend { Name = "M30", TrendMinutes = 30 };
+    var offsets = new Dictionary<string, int> { ["MedianPriceTrend"] = 15, ["BuyerDominanceBreadth"] = 15 };
+    var boundary = new DateTimeOffset(2026, 12, 29, 10, 0, 0, TimeSpan.Zero);
+    MarketTrendHistoryRequirement At(string metric, int minutes) => MarketTrendHistoryRequirements.Describe(
+      trend, new[] { metric }, TimeSpan.FromMinutes(5), boundary.AddMinutes(minutes), 1,
+      deltaLookbacks: offsets).Single();
+    var rolling = At("MedianPriceTrend", 10);
+    if (rolling.CalculationWindowMinutes != 45 || rolling.MinimumClosedSourceCandles != 10 ||
+        rolling.RequiredStoredSourceCandles != 11 || rolling.HasAllAlignmentCapacity != true)
+      throw new InvalidOperationException("Rolling Delta needs the reading, offset and exact reference close.");
+    // At 10:10 the older reading uses the period ending 09:30. At 10:20
+    // it uses the 10:00 period, the same completed period as the live one.
+    var early = At("BuyerDominanceBreadth", 10);
+    var late = At("BuyerDominanceBreadth", 20);
+    if (early.RequiredStoredSourceCandles != 15 || early.HasCurrentRaidCapacity != false ||
+        late.RequiredStoredSourceCandles != 11 || late.HasCurrentRaidCapacity != true ||
+        late.HasAllAlignmentCapacity != false || late.RecommendedStoreDataMaxHours != 2)
+      throw new InvalidOperationException("Aligned Delta retention must include partial candles at the older endpoint.");
+    Pass("rolling and UTC-aligned Delta retention use the requested earlier endpoint");
+  }
+
   private static void MetricReferenceTests()
   {
     const string formula = "DEFAULT_AA_FORMULA";
@@ -217,6 +320,13 @@ internal static class Program
       } };
     }
     Valid("defense overlay is optional and accepts measured Global evidence", WithDefense);
+    Invalid("held defense follows Global Delta validation", s =>
+    {
+      WithDefense(s);
+      var trigger = s.HeldMarketDefense[0].Triggers[0];
+      trigger.MarketTrendRelation = "Delta";
+      trigger.DeltaLookbackMinutes = 7;
+    }, "HeldMarketDefense level 1 Trigger #1 DeltaLookbackMinutes");
     Invalid("market metric cannot replace the held defense formula", s =>
     {
       WithDefense(s);

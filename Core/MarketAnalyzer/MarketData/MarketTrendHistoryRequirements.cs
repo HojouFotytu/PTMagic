@@ -54,9 +54,9 @@ namespace Core.MarketAnalyzer.MarketData
       return (int)Math.Min(slots, MarketDataWarmStartCache.MaximumFileCandles);
     }
 
-    // The older observation ends one trend duration before the current one.
-    // A longer settlement lookback changes the data at each endpoint, never their spacing.
-    internal static int? FundingMinutes(MarketTrend trend, string metric, bool delta)
+    // The settlement window at each endpoint and the spacing between endpoints
+    // are independent. One acquisition covers every requested comparison.
+    internal static int? FundingMinutes(MarketTrend trend, string metric, int deltaMinutes)
     {
       int minutes;
       if (ContextualMarketMetrics.IsProjectedFunding(metric))
@@ -67,13 +67,14 @@ namespace Core.MarketAnalyzer.MarketData
         minutes = trend.SettledFundingMinutes;
       else
         return null;
-      return delta ? checked(minutes + trend.TrendMinutes) : minutes;
+      return checked(minutes + deltaMinutes);
     }
 
     public static IReadOnlyList<MarketTrendHistoryRequirement> Describe(MarketTrend trend,
       IReadOnlyCollection<string> metrics, TimeSpan sourceInterval, DateTimeOffset asOfUtc,
       int? configuredStoreDataMaxHours = null,
-      IReadOnlyCollection<string> deltaMetrics = null)
+      IReadOnlyCollection<string> deltaMetrics = null,
+      IReadOnlyDictionary<string, int> deltaLookbacks = null)
     {
       if (trend == null) throw new ArgumentNullException(nameof(trend));
       MarketTrendTimeframe.Validate(trend, sourceInterval);
@@ -95,7 +96,10 @@ namespace Core.MarketAnalyzer.MarketData
       {
         if (!MarketTrendMetrics.IsKnown(metric)) continue;
         bool projectedFunding = ContextualMarketMetrics.IsProjectedFunding(metric);
-        long? fundingWindow = FundingMinutes(trend, metric, deltaNames.Contains(metric));
+        int deltaMinutes = deltaLookbacks != null && deltaLookbacks.TryGetValue(metric, out int requested)
+          ? requested : deltaNames.Contains(metric) ? trend.TrendMinutes : 0;
+        string deltaBasis = deltaMinutes > 0 ? " Longest Delta comparison: " + deltaMinutes + "m." : "";
+        long? fundingWindow = FundingMinutes(trend, metric, deltaMinutes);
         if (fundingWindow.HasValue && !projectedFunding)
         {
           result.Add(new MarketTrendHistoryRequirement
@@ -109,7 +113,7 @@ namespace Core.MarketAnalyzer.MarketData
                   : "Use the latest regular settlement in the window.") +
               (FuturesFundingFeatureEngine.IsGlobalMetric(metric) || ContextualMarketMetrics.IsGlobalFunding(metric)
                 ? " Requires 90% coverage of the selected markets." : "") +
-              (deltaNames.Contains(metric) ? " Delta compares observations " + trend.TrendMinutes + "m apart." : ""),
+              deltaBasis,
             CalculationWindowMinutes = fundingWindow.Value, FundingWindowMinutes = fundingWindow,
             MinimumClosedSourceCandles = 0, RequiredStoredSourceCandles = 0,
             RequiredStoreDataMaxHours = 0, RecommendedStoreDataMaxHours = 0,
@@ -247,21 +251,13 @@ namespace Core.MarketAnalyzer.MarketData
           basis = "Trailing TrendMinutes quote-volume ranking plus the same-window return and reference close; complete selected population required.";
         }
 
-        if (deltaNames.Contains(metric))
-        {
-          // Historical comparison must retain one additional MarketTrend window.
-          // Both current and prior values have their own source-valid history.
-          minimumSourceCount = checked(minimumSourceCount + trendSourceCount);
-          basis += " Delta compares against the same metric one TrendMinutes earlier.";
-          if (metric == MarketTrendMetrics.FundingRate || metric == MarketTrendMetrics.FundingSum ||
-              FuturesFundingFeatureEngine.IsGlobalMetric(metric))
-            basis += " Funding is managed by its separate provider-backed history store.";
-        }
-
-        // One slot is reserved for the forming source candle returned by the
-        // anchored loader. Partial trend periods consume retention but cannot
-        // supply completed trend bars or correlation endpoints.
-        long required = minimumSourceCount + (alignedTrendPeriods ? incompleteTrendSourceCount : 0) + 1;
+        // For UTC-aligned metrics count the unfinished period at the *older*
+        // endpoint. A 15m shift on a 30m trend can cross a period boundary.
+        // The forming candle occupies one extra slot in the anchored store.
+        long deltaSlots = (long)deltaMinutes * 60000L / sourceMs;
+        minimumSourceCount += deltaSlots;
+        long priorPartial = (incompleteTrendSourceCount + trendSourceCount - deltaSlots % trendSourceCount) % trendSourceCount;
+        long required = minimumSourceCount + (alignedTrendPeriods ? priorPartial : 0) + 1;
         long worstAlignment = minimumSourceCount + (alignedTrendPeriods ? trendSourceCount - 1 : 0) + 1;
         int requiredHours = HoursForCapacity(required, sourceInterval);
         int recommendedHours = HoursForCapacity(worstAlignment, sourceInterval);
@@ -282,8 +278,8 @@ namespace Core.MarketAnalyzer.MarketData
 
         result.Add(new MarketTrendHistoryRequirement
         {
-          Metric = metric, Basis = basis, FundingWindowMinutes = fundingWindow, CalculationWindowMinutes =
-            checked(windowPeriods * trend.TrendMinutes + (deltaNames.Contains(metric) ? (long)trend.TrendMinutes : 0L)),
+          Metric = metric, Basis = basis + deltaBasis, FundingWindowMinutes = fundingWindow,
+          CalculationWindowMinutes = checked(windowPeriods * trend.TrendMinutes + deltaMinutes),
           MinimumClosedSourceCandles = minimumSourceCount, RequiredStoredSourceCandles = required,
           RequiredStoreDataMaxHours = requiredHours, RecommendedStoreDataMaxHours = recommendedHours,
           ConfiguredStoreDataMaxHours = configuredStoreDataMaxHours, ConfiguredSourceCapacity = capacity,

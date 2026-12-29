@@ -26,7 +26,8 @@ namespace Core.MarketAnalyzer.MarketData
       string exchangeName = "BinanceFutures",
       FuturesFundingDataService fundingData = null,
       IReadOnlyCollection<string> deltaMetrics = null, Func<string, DateTimeOffset?> onboardDate = null,
-      BreadthExtremeHistory breadthHistory = null)
+      BreadthExtremeHistory breadthHistory = null,
+      IReadOnlyDictionary<string, int> deltaLookbacks = null)
     {
       if (marketTrend == null)
       {
@@ -547,7 +548,7 @@ namespace Core.MarketAnalyzer.MarketData
         AssetSymbols = Array.AsReadOnly(assetUniverse),
         EnabledMetrics = Array.AsReadOnly(enabledMetrics.ToArray()),
         HistoryRequirements = MarketTrendHistoryRequirements.Describe(marketTrend, enabledMetrics,
-          interval, calculatedAtUtc, configuredStoreDataMaxHours, deltaMetrics),
+          interval, calculatedAtUtc, configuredStoreDataMaxHours, deltaMetrics, deltaLookbacks),
         MarketMetrics = new ReadOnlyDictionary<string, FeatureValueSnapshot>(marketMetrics),
         AssetMetrics = new ReadOnlyDictionary<string, IReadOnlyDictionary<string, FeatureValueSnapshot>>(assetMetrics)
       };
@@ -680,6 +681,7 @@ namespace Core.MarketAnalyzer.MarketData
       {
         Value = value, IsValid = true, CalculatedAtUtc = asOf,
         SourceDataTimestampUtc = GetOldestSourceTimestamp(inputs),
+        ReturnCloseUtc = price.SourceDataTimestampUtc,
         SampleCount = inputs.Min(input => input.SampleCount),
         EligibleSampleCount = price.EligibleSampleCount ?? atr.EligibleSampleCount,
         CoveragePercent = inputs.Min(input => input.CoveragePercent)

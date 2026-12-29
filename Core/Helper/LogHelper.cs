@@ -34,9 +34,11 @@ namespace Core.Helper
       if (log.IsEnabled(LogLevel.Critical)) log.LogCritical(ex, message);
     }
 
+    public bool IsDebugEnabled => log.IsEnabled(LogLevel.Debug);
+
     public void DoLogDebug(string message)
     {
-      if (log.IsEnabled(LogLevel.Debug)) log.LogDebug(message);
+      if (IsDebugEnabled) log.LogDebug(message);
     }
   }
 }

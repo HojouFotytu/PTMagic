@@ -63,6 +63,7 @@ namespace Core.MarketAnalyzer.MarketData
             market[MarketTrendMetrics.MarketReversalStrength] = new FeatureValueSnapshot
             {
               Value = value, IsValid = true, CalculatedAtUtc = asOf,
+              ReturnCloseUtc = medianNow.SourceDataTimestampUtc,
               SourceDataTimestampUtc = GetOldestSourceTimestamp(inputs), SampleCount = inputs.Min(v => v.SampleCount),
               EligibleSampleCount = global.Length, CoveragePercent = inputs.Min(v => v.CoveragePercent)
             };

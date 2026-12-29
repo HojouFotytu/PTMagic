@@ -8,6 +8,7 @@ using System.Text;
 using Core.Helper;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
+using Core.MarketAnalyzer.MarketData;
 using Newtonsoft.Json;
 
 namespace Monitor.Configuration
@@ -19,7 +20,9 @@ namespace Monitor.Configuration
   /// </summary>
   public static class AnalyzerSettingsForm
   {
-    public const string Version = "2";
+    public const string Version = "3";
+    private static readonly string[] MetricFields =
+      { "MarketTrendName", "Metric", "Tag", "MarketTrendRelation", "DeltaLookbackMinutes", "MinChange", "MaxChange" };
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     public static string Revision(AnalyzerSettings settings) =>
@@ -127,7 +130,8 @@ namespace Monitor.Configuration
         string kind = Read(form, prefix + "Kind");
         if (kind == "metric")
         {
-          SetFields(trigger, form, prefix, new[] { "MarketTrendName", "Metric", "Tag", "MarketTrendRelation", "MinChange", "MaxChange" });
+          SetFields(trigger, form, prefix, MetricFields);
+          if (SwitchedOffDelta(form, prefix, trigger.MarketTrendRelation)) trigger.DeltaLookbackMinutes = null;
         }
         else if (single && kind == "volume")
         {
@@ -153,7 +157,10 @@ namespace Monitor.Configuration
         string prefix = parent + "OffTrigger_" + token + "|";
         string kind = Read(form, prefix + "Kind");
         if (kind == "metric")
-          SetFields(trigger, form, prefix, new[] { "MarketTrendName", "Metric", "Tag", "MarketTrendRelation", "MinChange", "MaxChange" });
+        {
+          SetFields(trigger, form, prefix, MetricFields);
+          if (SwitchedOffDelta(form, prefix, trigger.MarketTrendRelation)) trigger.DeltaLookbackMinutes = null;
+        }
         else if (kind == "volume")
           SetFields(trigger, form, prefix, new[] { "Tag", "Min24hVolume", "Max24hVolume" });
         else if (kind == "hours")
@@ -163,6 +170,12 @@ namespace Monitor.Configuration
       }
       return original == null && result.Count == 0 ? null : result;
     }
+
+    // Disabled fields are not submitted. Clear a previous override when changing relation,
+    // but leave an unrendered Delta field untouched and validate explicit inputs normally.
+    private static bool SwitchedOffDelta(IReadOnlyDictionary<string, string[]> form, string prefix, string relation) =>
+      form.ContainsKey(prefix + "MarketTrendRelation") && !MarketTrendDeltaSelection.IsDelta(relation)
+        && !form.ContainsKey(prefix + "DeltaLookbackMinutes");
 
     private static IEnumerable<string> RowOrder(IReadOnlyDictionary<string, string[]> form, string key)
     {

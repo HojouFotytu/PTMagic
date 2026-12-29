@@ -12,6 +12,9 @@ namespace Core.MarketAnalyzer.MarketData
     public double? Value { get; init; }
     public DateTimeOffset CalculatedAtUtc { get; init; }
     public DateTimeOffset? SourceDataTimestampUtc { get; init; }
+    // An ATR-normalized return can update before its denominator does.
+    // Keep the oldest dependency for freshness and the price close for Delta.
+    internal DateTimeOffset? ReturnCloseUtc { get; init; }
     public int SampleCount { get; init; }
     // Set for cross-sectional metrics; SampleCount is the valid numerator.
     public int? EligibleSampleCount { get; init; }

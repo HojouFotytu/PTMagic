@@ -54,6 +54,9 @@ internal static partial class Program
       TestFullWindowEventSearch();
       TestMarketTrendDelta();
       TestMarketTrendDeltaCoverageAndTime();
+      TestDeltaLookbacks();
+      TestDeltaPeriodsAndSources();
+      TestHistoricalSnapshotIsolation();
       Console.WriteLine("Phase 1C OHLCV metric tests passed: " + _passed + ".");
       return 0;
     }
@@ -647,9 +650,12 @@ internal static partial class Program
     var badCandles = new[] { Bar(0, 10, 11), Bar(1, 10, 5) };
     var constructor = typeof(MarketDataSeriesSnapshot)
       .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single();
+    var index = Activator.CreateInstance(constructor.GetParameters()[1].ParameterType,
+      BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { badCandles, Interval }, null)
+      ?? throw new InvalidOperationException("Candle index was not constructed.");
     var snapshot = (MarketDataSeriesSnapshot)constructor.Invoke(new object[]
     {
-      new MarketSeriesKey("DIAGUSDT", Interval), badCandles, now, TimeSpan.FromMinutes(10)
+      new MarketSeriesKey("DIAGUSDT", Interval), index, now, TimeSpan.FromMinutes(10)
     });
     var calculate = typeof(TakerFlowFeatureEngine).GetMethod(
       "CalculateRatio", BindingFlags.NonPublic | BindingFlags.Static)
@@ -1384,7 +1390,7 @@ internal static partial class Program
         ?? throw new InvalidOperationException("Single-asset efficiency delta is unavailable."),
       "Global median and asset efficiency of single eligible asset agree");
     Assert(delta.PreviousAsOfUtc == at.AddMinutes(-20),
-      "Previous observation time comes from TrendMinutes, not a new user field");
+      "Omitted DeltaLookbackMinutes inherits TrendMinutes");
     Assert(delta.MarketMetrics[MarketTrendMetrics.PriceTrend].PreviousSourceDataTimestampUtc ==
       Start.AddMinutes(25).AddMilliseconds(-1),
       "Prior source timestamp is preserved");

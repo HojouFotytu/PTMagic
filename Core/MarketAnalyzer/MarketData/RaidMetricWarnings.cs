@@ -23,6 +23,7 @@ namespace Core.MarketAnalyzer.MarketData
       public string Market;
       public string Relation;
       public string Trigger;
+      public int? DeltaLookbackMinutes;
       public bool ImplicitPriceTrend;
     }
 
@@ -83,7 +84,7 @@ namespace Core.MarketAnalyzer.MarketData
     public void ReportUnavailable(
       string trendName, string metricName, string reason,
       string source = null, string settingName = null, string marketSymbol = null,
-      string relation = null, string trigger = null)
+      string relation = null, string trigger = null, int? deltaLookbackMinutes = null)
     {
       // The calculator's exact verified NO_TRADES tag represents inactivity,
       // not a corrupt source. Do not suppress other missing-data failures.
@@ -109,6 +110,7 @@ namespace Core.MarketAnalyzer.MarketData
         Setting = Name(settingName, "(unknown setting)"),
         Market = marketSymbol?.Trim() ?? "",
         Relation = relation?.Trim() ?? "",
+        DeltaLookbackMinutes = deltaLookbackMinutes,
         Trigger = trigger?.Trim() ?? "",
         ImplicitPriceTrend = String.IsNullOrWhiteSpace(metricName)
       };
@@ -349,7 +351,7 @@ namespace Core.MarketAnalyzer.MarketData
         MarketTrendDeltaSelection.IsDelta(cause.Relation) &&
         !String.IsNullOrWhiteSpace(cause.Market) &&
         Contains(cause.Reason, PricePathEfficiencyEngine.FlatPathUnavailableReason) &&
-        delta.TryGet(issue.Metric, cause.Market, out var observation) &&
+        delta.TryGet(issue.Metric, cause.Market, out var observation, cause.Caller?.DeltaLookbackMinutes) &&
         observation?.Delta != null && !observation.Delta.IsValid && !observation.Delta.IsStale &&
         IsUsable(observation.Current) && observation.Previous != null &&
         !observation.Previous.IsValid && !observation.Previous.IsStale &&
@@ -628,7 +630,9 @@ namespace Core.MarketAnalyzer.MarketData
         description += " (trigger " + id + ")";
       }
       if (!String.IsNullOrWhiteSpace(caller.Market)) description += " for " + caller.Market;
-      if (!String.IsNullOrWhiteSpace(caller.Relation)) description += " [" + caller.Relation + "]";
+      if (!String.IsNullOrWhiteSpace(caller.Relation))
+        description += " [" + caller.Relation +
+          (caller.DeltaLookbackMinutes is int minutes ? " " + minutes + "m" : "") + "]";
       if (caller.ImplicitPriceTrend) description += " [implicit PriceTrend]";
       return description;
     }
@@ -687,6 +691,7 @@ namespace Core.MarketAnalyzer.MarketData
         String.Equals(a.Setting, b.Setting, StringComparison.OrdinalIgnoreCase) &&
         String.Equals(a.Market, b.Market, StringComparison.OrdinalIgnoreCase) &&
         String.Equals(a.Trigger, b.Trigger, StringComparison.OrdinalIgnoreCase) &&
+        a.DeltaLookbackMinutes == b.DeltaLookbackMinutes &&
         String.Equals(a.Relation, b.Relation, StringComparison.OrdinalIgnoreCase);
     }
 

@@ -628,7 +628,7 @@ namespace Core.MarketAnalyzer.MarketData
         string[] globalSymbols = population.GlobalSymbols.ToArray();
         string[] assetSymbols = population.AssetSymbols.ToArray();
 
-        IReadOnlyCollection<string> deltaMetrics = MarketTrendDeltaSelection.Select(
+        var deltaGroups = MarketTrendDeltaSelection.GroupByLookback(
           marketTrend, systemConfiguration.AnalyzerSettings);
         if (breadthHistory == null && enabledMetrics.Any(BreadthExtremeHistory.Recorded))
         {
@@ -654,12 +654,13 @@ namespace Core.MarketAnalyzer.MarketData
           "BTC" + universe.MainMarket,
           systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.StoreDataMaxHours ?? 0,
           systemConfiguration.GeneralSettings?.Application?.Exchange ?? "BinanceFutures",
-          FundingDataServiceInstance, deltaMetrics, breadthHistory: breadthHistory);
+          FundingDataServiceInstance, breadthHistory: breadthHistory,
+          deltaLookbacks: MarketTrendDeltaSelection.LongestLookbacks(deltaGroups));
         analyses[marketTrend.Name] = analysis;
-        if (deltaMetrics.Count > 0)
+        if (deltaGroups.Count > 0)
         {
-          deltas[marketTrend.Name] = MarketTrendDeltaEngine.Calculate(
-            marketTrend, deltaMetrics, analysis, DataServiceInstance.Store,
+          deltas[marketTrend.Name] = MarketTrendDeltaEngine.CalculateGroups(
+            marketTrend, deltaGroups, analysis, DataServiceInstance.Store,
             baseInterval, "BTC" + universe.MainMarket,
             systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.StoreDataMaxHours,
             systemConfiguration.GeneralSettings?.Application?.Exchange ?? "BinanceFutures",
@@ -714,13 +715,13 @@ namespace Core.MarketAnalyzer.MarketData
 
     public static bool TryGetDelta(
       string marketTrendName, string metric, string marketSymbol,
-      out MetricDeltaObservation observation)
+      out MetricDeltaObservation observation, int? deltaLookbackMinutes = null)
     {
       observation = null;
       lock (SnapshotLock)
       {
         return _currentDeltaAnalyses.TryGetValue(marketTrendName ?? "", out var analysis) &&
-          analysis.TryGet(MarketTrendMetrics.Normalize(metric), marketSymbol, out observation);
+          analysis.TryGet(MarketTrendMetrics.Normalize(metric), marketSymbol, out observation, deltaLookbackMinutes);
       }
     }
 

@@ -23,7 +23,7 @@ namespace Core.Helper
     public const int CurrentSchemaVersion = 2;
 
     private sealed record Observation(string MarketTrend, string Metric, string Market, string Relation,
-      double? Value, bool Available, string Reason, string SourceDataTimestampUtc,
+      int? DeltaLookbackMinutes, double? Value, bool Available, string Reason, string SourceDataTimestampUtc,
       string PreviousSourceDataTimestampUtc, double? CoveragePercent, int? VolumeCoverageId,
       int? PreviousVolumeCoverageId, double? CurrentMatchedValue, double? PreviousMatchedValue);
 
@@ -78,7 +78,7 @@ namespace Core.Helper
       {
         if (input == null) throw new InvalidDataException("Null DecisionHistory input.");
         var observation = new Observation(input.MarketTrend, input.Metric, input.Market, input.Relation,
-          input.Value, input.Available, input.Reason, Stamp(input.SourceDataTimestampUtc),
+          input.DeltaLookbackMinutes, input.Value, input.Available, input.Reason, Stamp(input.SourceDataTimestampUtc),
           Stamp(input.PreviousSourceDataTimestampUtc), input.CoveragePercent,
           CoverageId(input.VolumeCoverage), CoverageId(input.PreviousVolumeCoverage),
           input.CurrentMatchedValue, input.PreviousMatchedValue);
@@ -161,7 +161,8 @@ namespace Core.Helper
         {
           Scope = trigger.Scope, SettingName = trigger.SettingName, TriggerId = trigger.TriggerId,
           MarketTrend = observation.MarketTrend, Metric = observation.Metric, Market = observation.Market,
-          Relation = observation.Relation, Value = observation.Value, Available = observation.Available,
+          Relation = observation.Relation, DeltaLookbackMinutes = observation.DeltaLookbackMinutes,
+          Value = observation.Value, Available = observation.Available,
           Reason = observation.Reason, SourceDataTimestampUtc = ParseStamp(observation.SourceDataTimestampUtc),
           PreviousSourceDataTimestampUtc = ParseStamp(observation.PreviousSourceDataTimestampUtc),
           CoveragePercent = observation.CoveragePercent, VolumeCoverage = Coverage(observation.VolumeCoverageId),
