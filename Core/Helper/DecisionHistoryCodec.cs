@@ -25,7 +25,8 @@ namespace Core.Helper
     private sealed record Observation(string MarketTrend, string Metric, string Market, string Relation,
       int? DeltaLookbackMinutes, double? Value, bool Available, string Reason, string SourceDataTimestampUtc,
       string PreviousSourceDataTimestampUtc, double? CoveragePercent, int? VolumeCoverageId,
-      int? PreviousVolumeCoverageId, double? CurrentMatchedValue, double? PreviousMatchedValue);
+      int? PreviousVolumeCoverageId, double? CurrentMatchedValue, double? PreviousMatchedValue,
+      ComparisonEvidence Comparison = null);
 
     private sealed record Trigger(string Scope, string SettingName, string TriggerId);
 
@@ -81,7 +82,7 @@ namespace Core.Helper
           input.DeltaLookbackMinutes, input.Value, input.Available, input.Reason, Stamp(input.SourceDataTimestampUtc),
           Stamp(input.PreviousSourceDataTimestampUtc), input.CoveragePercent,
           CoverageId(input.VolumeCoverage), CoverageId(input.PreviousVolumeCoverage),
-          input.CurrentMatchedValue, input.PreviousMatchedValue);
+          input.CurrentMatchedValue, input.PreviousMatchedValue, input.Comparison);
         if (!observationIds.TryGetValue(observation, out int observationId))
         {
           observationId = observations.Count;
@@ -162,6 +163,7 @@ namespace Core.Helper
           Scope = trigger.Scope, SettingName = trigger.SettingName, TriggerId = trigger.TriggerId,
           MarketTrend = observation.MarketTrend, Metric = observation.Metric, Market = observation.Market,
           Relation = observation.Relation, DeltaLookbackMinutes = observation.DeltaLookbackMinutes,
+          Comparison = observation.Comparison,
           Value = observation.Value, Available = observation.Available,
           Reason = observation.Reason, SourceDataTimestampUtc = ParseStamp(observation.SourceDataTimestampUtc),
           PreviousSourceDataTimestampUtc = ParseStamp(observation.PreviousSourceDataTimestampUtc),

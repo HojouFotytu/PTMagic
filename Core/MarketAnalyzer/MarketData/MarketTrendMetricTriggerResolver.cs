@@ -11,7 +11,7 @@ namespace Core.MarketAnalyzer.MarketData
   /// Resolves normalized metrics for all supported Binance exchanges.
   /// Omitted Trigger/OffTrigger Metric defaults to normalized PriceTrend.
   /// </summary>
-  public static class MarketTrendMetricTriggerResolver
+  public static partial class MarketTrendMetricTriggerResolver
   {
     public static bool IsPriceTrend(string metric)
     {
@@ -191,6 +191,15 @@ namespace Core.MarketAnalyzer.MarketData
     {
       value = 0;
       error = "";
+      if (!Helper.TriggerConfigurationValidator.KnownRelation(relation))
+      {
+        error = "Unknown MarketTrendRelation '" + relation + "'.";
+        return false;
+      }
+      if (MarketTrendDeltaSelection.IsScaled(relation) || MarketTrendDeltaSelection.IsAcceleration(relation))
+        return TryResolveReading(configuration, marketTrend, metric, marketSymbol, relation,
+          deltaLookbackMinutes, null, null, out value, out error);
+
 
       string normalizedMetric = MarketTrendMetrics.Normalize(metric);
 

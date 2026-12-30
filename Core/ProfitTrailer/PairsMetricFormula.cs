@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Core.Helper;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
@@ -10,10 +11,12 @@ using Core.MarketAnalyzer.MarketData;
 namespace Core.ProfitTrailer
 {
   // Only Analyzer property values opt in. Never interpret text from a preset or a PT expression.
-  internal sealed record PairsMetricFormula(string Trend, string Metric, bool Availability)
+  internal sealed record PairsMetricFormula(MetricReadingRequest Reading, bool Availability)
   {
     private static readonly Regex Reference = new(
-      @"\A\{(?<trend>[^{}\r\n]+?)\.(?<metric>[A-Za-z][A-Za-z0-9]*)(?<flag>\.Available)?\}\z",
+      @"\A\{(?<trend>[^{}\r\n]+?)\.(?<metric>[A-Za-z][A-Za-z0-9]*)" +
+      @"(?:\.(?<relation>Delta|DeltaScaled|DeltaAcceleration)\.(?<short>[0-9]+)(?:\.(?<second>[0-9]+))?)?" +
+      @"(?<flag>\.Available)?\}\z",
       RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // Leave unrelated braces and decimal literals alone, including "{symbol} * 1.5".
@@ -25,13 +28,32 @@ namespace Core.ProfitTrailer
       if (!Candidate(value)) return null;
       Match match = Reference.Match(((string)value).Trim());
       if (!match.Success) return null;
-      return new PairsMetricFormula(match.Groups["trend"].Value,
-        MarketTrendMetrics.Normalize(match.Groups["metric"].Value), match.Groups["flag"].Success);
+      string relation = Constants.MarketTrendRelationAbsolute;
+      int? lookback = null, reference = null, longer = null;
+      if (match.Groups["relation"].Success)
+      {
+        relation = match.Groups["relation"].Value;
+        if (!Int32.TryParse(match.Groups["short"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int minutes))
+          return null;
+        lookback = minutes;
+        if (match.Groups["second"].Success)
+        {
+          if (!Int32.TryParse(match.Groups["second"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int second))
+            return null;
+          if (MarketTrendDeltaSelection.IsScaled(relation)) reference = second;
+          else if (MarketTrendDeltaSelection.IsAcceleration(relation)) longer = second;
+          else return null;
+        }
+        else if (MarketTrendDeltaSelection.IsAcceleration(relation)) return null;
+      }
+      return new PairsMetricFormula(new MetricReadingRequest(match.Groups["trend"].Value,
+        MarketTrendMetrics.Normalize(match.Groups["metric"].Value), relation, lookback, reference, longer),
+        match.Groups["flag"].Success);
     }
 
     internal static void Validate(string context, bool global, Dictionary<string, object> pairs,
       Dictionary<string, object> dca, Dictionary<string, object> indicators,
-      Dictionary<string, MarketTrend> trends, string defenseProperty, List<string> errors)
+      Dictionary<string, MarketTrend> trends, int sourceMinutes, string defenseProperty, List<string> errors)
     {
       void Check(Dictionary<string, object> properties, string group)
       {
@@ -45,17 +67,15 @@ namespace Core.ProfitTrailer
           if (group != "PairsProperties" || !key.EndsWith("_FORMULA", StringComparison.OrdinalIgnoreCase))
             errors.Add(source + " requires a direct PAIRS formula assignment without an offset.");
           else if (reference == null)
-            errors.Add(source + " must be the entire value, {Trend.Metric} or {Trend.Metric.Available}.");
+            errors.Add(source + " must be a whole {Trend.Metric} reference with valid Delta lengths and an optional .Available suffix.");
           else if (properties.Keys.Any(other => other != property.Key &&
               String.Equals(Regex.Replace(other.Trim(), @"_(OFFSET|OFFSETPERCENT)$", "", RegexOptions.IgnoreCase),
                 key, StringComparison.OrdinalIgnoreCase)))
             errors.Add(source + " conflicts with another assignment to the same formula.");
           else if (global && key.Equals(defenseProperty, StringComparison.OrdinalIgnoreCase))
             errors.Add(source + " conflicts with HeldMarketDefenseProperty.");
-          else if (!trends.TryGetValue(reference.Trend, out var trend))
-            errors.Add(source + $" uses missing MarketTrend '{reference.Trend}'.");
-          else if (!BinanceFuturesAnalyticsRuntime.ValidateMetricReference(trend, reference.Metric, global, out string error))
-            errors.Add(source + ": " + error);
+          else
+            TriggerConfigurationValidator.ValidateReading(reference.Reading, global, sourceMinutes, source, trends, errors);
         }
       }
       Check(pairs, "PairsProperties");
@@ -66,12 +86,12 @@ namespace Core.ProfitTrailer
     internal string Resolve(PTMagicConfiguration configuration, string symbol = null)
     {
       MarketTrend trend = configuration.AnalyzerSettings.MarketAnalyzer.MarketTrends.Find(
-        item => String.Equals(item.Name, Trend, StringComparison.OrdinalIgnoreCase));
-      double value;
-      bool valid = symbol == null
-        ? MarketTrendMetricTriggerResolver.TryResolveGlobal(configuration, trend, Metric, out value, out _)
-        : MarketTrendMetricTriggerResolver.TryResolveSingle(configuration, trend, Metric, symbol, out value, out _);
-      if (!valid || (Metric == MarketTrendMetrics.MedianATRP && value <= 0)) return "0";
+        item => String.Equals(item.Name, Reading.Trend, StringComparison.OrdinalIgnoreCase));
+      bool valid = MarketTrendMetricTriggerResolver.TryResolveReading(configuration, trend, Reading.Metric, symbol,
+        Reading.Relation, Reading.Lookback, Reading.Reference, Reading.LongLookback, out double value, out _);
+      // A direct ATR reference must be positive. A fall or a real zero is a valid change.
+      if (!valid || !Double.IsFinite(value) || (Reading.Metric == MarketTrendMetrics.MedianATRP
+        && Reading.Relation == Constants.MarketTrendRelationAbsolute && value <= 0)) return "0";
       if (Availability) return "1";
       return value == 0 ? "0" : Number(value);
     }

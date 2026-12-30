@@ -9,7 +9,7 @@ using Monitor.Configuration;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-internal static class Program
+internal static partial class Program
 {
   private const string Global = "MarketAnalyzer_GlobalSetting_RiskOff|";
   private const string Single = "MarketAnalyzer_SingleMarketSetting_Protection|";
@@ -368,6 +368,7 @@ internal static class Program
         Require(!entries.Single(e => e.Text.Contains("55.00%")).TriggerConditionTrue);
       });
       Check("Monitor publishes exact lookbacks and refuses stale or missing SMS comparisons", CheckDeltaSnapshot);
+      CheckDeltaComparisons();
       Check("complete no-edit form roundtrip", () =>
       {
         var source = Baseline();
@@ -706,7 +707,17 @@ internal static class Program
     Set(form, "AnalyzerSettingsFormVersion", AnalyzerSettingsForm.Version);
     Set(form, "AnalyzerSettingsRevision", AnalyzerSettingsForm.Revision(source));
     Set(form, "AnalyzerSettingsReady", "true");
-    Fields(form, source, "AnalyzerSettings_", "UseTemplate");
+    Fields(form, source, "AnalyzerSettings_", "UseTemplate", "HeldMarketDefenseProperty");
+    foreach (int level in new[] { 1, 2 })
+    {
+      var rule = source.HeldMarketDefense?.SingleOrDefault(r => r.Level == level);
+      string parent = $"MarketAnalyzer_HeldMarketDefense_{level}|";
+      Set(form, parent + "Enabled", rule == null ? "false" : "true");
+      if (rule == null) continue;
+      Fields(form, rule, parent, "TriggerConnection");
+      Rows(form, parent, "", AnalyzerSettingsEditor.TriggerRows(rule.Triggers, source.MarketAnalyzer.MarketTrends,
+        "HeldMarketDefense", level.ToString(), "USDT"));
+    }
     Fields(form, source.MarketAnalyzer, "MarketAnalyzer_", "DescriptiveName", "StoreDataMaxHours", "IntervalMinutes", "CandleIntervalMinutes", "ExcludeMainCurrency", "UseProfitTrailerEnabledPairs", "UseProfitTrailerAllowedUnderlyingTypes");
     Set(form, "MarketAnalyzer_IncludedUnderlyingTypes", String.Join(", ", source.MarketAnalyzer.IncludedUnderlyingTypes));
     foreach (var trend in source.MarketAnalyzer.MarketTrends)
@@ -752,10 +763,37 @@ internal static class Program
       {
         Set(form, prefix + "MarketTrendName", Selected((string)row["marketTrends"]));
         Set(form, prefix + "Metric", (string)row["metric"]);
-        Set(form, prefix + "MinChange", (string)row["minChange"]);
-        Set(form, prefix + "MaxChange", (string)row["maxChange"]);
+        void Windows(string key, JToken reading)
+        {
+          string relation = (string)reading["relation"];
+          if (MarketTrendDeltaSelection.IsDeltaRelation(relation))
+            Set(form, key + "DeltaLookbackMinutes", (string)reading["deltaLookbackMinutes"]);
+          if (MarketTrendDeltaSelection.IsScaled(relation))
+            Set(form, key + "DeltaReferenceMinutes", (string)reading["deltaReferenceMinutes"]);
+          if (MarketTrendDeltaSelection.IsAcceleration(relation))
+            Set(form, key + "DeltaLongLookbackMinutes", (string)reading["deltaLongLookbackMinutes"]);
+        }
         Set(form, prefix + "MarketTrendRelation", Selected((string)row["marketTrendRelations"]));
-        if ((bool)row["isDelta"]) Set(form, prefix + "DeltaLookbackMinutes", (string)row["deltaLookbackMinutes"]);
+        Windows(prefix, row);
+        foreach (var (field, name) in new[] { ("MinChange", "minChange"), ("MaxChange", "maxChange") })
+        {
+          if (row[name + "From"] is JObject bound)
+          {
+            Set(form, prefix + field + "Mode", "live");
+            string nested = prefix + field + "From.";
+            Set(form, nested + "MarketTrendName", Selected((string)bound["marketTrends"]));
+            Set(form, nested + "Metric", (string)bound["metric"]);
+            Set(form, nested + "MarketTrendRelation", (string)bound["relation"]);
+            Set(form, nested + "Scope", (string)bound["scope"]);
+            Set(form, nested + "Multiplier", (string)bound["multiplier"]);
+            Windows(nested, bound);
+          }
+          else
+          {
+            Set(form, prefix + field + "Mode", "fixed");
+            Set(form, prefix + field, (string)row[name]);
+          }
+        }
       }
       else if (kind == "volume")
       {

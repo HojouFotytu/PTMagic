@@ -1,11 +1,32 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using Core.Main.DataObjects.PTMagicData;
+using Core.ProfitTrailer;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 
 namespace Core.MarketAnalyzer.MarketData
 {
   public static class HeldMarketDefensePolicy
   {
+    // Existing delivery checkpoints include both numeric defaults in the policy
+    // hash. Only new comparisons distinguish an omitted side from that default.
+    private static readonly JsonSerializerSettings LegacyHashSettings = new()
+    {
+      ContractResolver = new DefaultContractResolver { IgnoreShouldSerializeMembers = true }
+    };
+
+    public static string PolicyHash(List<HeldMarketDefenseRule> rules)
+    {
+      bool legacy = rules.All(rule => rule.Triggers.All(trigger =>
+        trigger.MinChangeFrom == null && trigger.MaxChangeFrom == null &&
+        !MarketTrendDeltaSelection.IsScaled(trigger.MarketTrendRelation) &&
+        !MarketTrendDeltaSelection.IsAcceleration(trigger.MarketTrendRelation)));
+      return ConfigurationPayload.Hash(JsonConvert.SerializeObject(rules, legacy ? LegacyHashSettings : null));
+    }
+
     // For unavailable rules the supported interval is [conclusively true, possibly true].
     // Keep prior acknowledged defense within it. No new protection level is inferred from missing data.
     public static int Apply(List<string> pairs, string property, int? previous,

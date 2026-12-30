@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using Core.Main;
+using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
 using Newtonsoft.Json;
 
@@ -12,9 +13,26 @@ namespace Monitor._Internal
     public static string DeltaLabel(int? minutes) =>
       minutes.HasValue ? $"Delta {minutes}m" : "Delta (trend period)";
 
-    public static string DeltaValue(string metric, double? value) =>
+    public static string ReadingLabel(string relation, int? lookback, int? reference, int? longLookback)
+    {
+      if (MarketTrendDeltaSelection.IsDelta(relation)) return DeltaLabel(lookback);
+      string length = lookback.HasValue ? lookback + "m" : "(trend period)";
+      if (MarketTrendDeltaSelection.IsScaled(relation))
+        return $"DeltaScaled {length} (reference " + (reference.HasValue ? reference + "m" : "24 × length") + ")";
+      if (MarketTrendDeltaSelection.IsAcceleration(relation))
+        return $"DeltaAcceleration {length} / {longLookback}m";
+      return relation;
+    }
+
+    public static string ReadingTooltip(GlobalSettingTriggerSummary reading) =>
+      String.IsNullOrWhiteSpace(reading.ComparisonDetail) ? reading.UnavailableReason :
+      String.IsNullOrWhiteSpace(reading.UnavailableReason) ? reading.ComparisonDetail :
+        reading.ComparisonDetail + Environment.NewLine + reading.UnavailableReason;
+
+    public static string DeltaValue(string metric, double? value, string relation = null) =>
       value is double number && Double.IsFinite(number)
-        ? number.ToString("G8", CultureInfo.InvariantCulture) + MarketTrendMetricTriggerResolver.GetUnit(metric)
+        ? number.ToString("G8", CultureInfo.InvariantCulture) +
+          (MarketTrendDeltaSelection.IsScaled(relation) ? "x" : MarketTrendMetricTriggerResolver.GetUnit(metric))
         : "UNAVAILABLE";
 
     public static MarketTrendAnalyticsMonitorSnapshot ReadSnapshot(string basePath, out string error)

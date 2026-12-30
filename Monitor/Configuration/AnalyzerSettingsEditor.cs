@@ -52,52 +52,66 @@ namespace Monitor.Configuration
         (value == "" ? "Flat value" : value == "_OFFSET" ? "Offset by flat value" : "Offset by percent") + "</option>"));
     }
 
+    public static string RelationOptions(string selected, bool off = false) =>
+      Options(off
+        ? new[] { "Relative", "RelativeTrigger", "Absolute", "Delta", "DeltaScaled", "DeltaAcceleration" }
+        : new[] { "Relative", "Absolute", "Delta", "DeltaScaled", "DeltaAcceleration" }, selected);
+
+    private static object Bound(MetricBound bound, IEnumerable<MarketTrend> trends) => bound == null ? null : new
+    {
+      metric = bound.Metric,
+      marketTrends = Options(trends.Select(trend => trend.Name), bound.MarketTrendName),
+      relation = bound.MarketTrendRelation,
+      deltaLookbackMinutes = PropertyValue(bound.DeltaLookbackMinutes),
+      deltaReferenceMinutes = PropertyValue(bound.DeltaReferenceMinutes),
+      deltaLongLookbackMinutes = PropertyValue(bound.DeltaLongLookbackMinutes),
+      scope = bound.Scope,
+      multiplier = Number(bound.Multiplier)
+    };
+
     public static object[] TriggerRows(IEnumerable<Trigger> triggers, IEnumerable<MarketTrend> trends,
+      string settingType, string settingName, string mainMarket) =>
+      (triggers ?? Enumerable.Empty<Trigger>()).Select((trigger, index) =>
+        TriggerRow(trigger, index, trends, settingType, settingName, mainMarket)).ToArray();
+
+    public static object[] OffTriggerRows(IEnumerable<OffTrigger> triggers, IEnumerable<MarketTrend> trends,
+      string settingName, string mainMarket) =>
+      (triggers ?? Enumerable.Empty<OffTrigger>()).Select((trigger, index) =>
+        TriggerRow(trigger, index, trends, "SingleMarketSetting", settingName, mainMarket)).ToArray();
+
+    private static object TriggerRow(MetricTrigger trigger, int index, IEnumerable<MarketTrend> trends,
       string settingType, string settingName, string mainMarket)
     {
       bool single = settingType == "SingleMarketSetting";
-      return (triggers ?? Enumerable.Empty<Trigger>()).Select((trigger, index) => (object)new
+      var off = trigger as OffTrigger;
+      var activation = trigger as Trigger;
+      return new
       {
         settingType, settingName, mainMarket,
         rowId = "i" + index,
-        triggerPrefix = "",
-        kind = single && (trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume) ? "volume"
-          : single && trigger.AgeDaysLowerThan > 0 ? "age" : "metric",
+        triggerPrefix = off == null ? "" : "Off",
+        kind = off?.HoursSinceTriggered > 0 ? "hours"
+          : single && (trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume) ? "volume"
+          : single && activation?.AgeDaysLowerThan > 0 ? "age" : "metric",
         metric = trigger.Metric,
-        isDelta = MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation),
+        relation = trigger.MarketTrendRelation,
+        isDelta = MarketTrendDeltaSelection.IsDeltaRelation(trigger.MarketTrendRelation),
         deltaLookbackMinutes = PropertyValue(trigger.DeltaLookbackMinutes),
+        deltaReferenceMinutes = PropertyValue(trigger.DeltaReferenceMinutes),
+        deltaLongLookbackMinutes = PropertyValue(trigger.DeltaLongLookbackMinutes),
         tag = trigger.Tag,
-        minChange = trigger.MinChange == Constants.MinTrendChange ? "" : Number(trigger.MinChange),
-        maxChange = trigger.MaxChange == Constants.MaxTrendChange ? "" : Number(trigger.MaxChange),
+        minChange = trigger.HasMinChange ? Number(trigger.MinChange) : "",
+        maxChange = trigger.HasMaxChange ? Number(trigger.MaxChange) : "",
+        minChangeFrom = Bound(trigger.MinChangeFrom, trends),
+        maxChangeFrom = Bound(trigger.MaxChangeFrom, trends),
         min24hVolume = trigger.Min24hVolume == 0 ? "" : Number(trigger.Min24hVolume),
         max24hVolume = trigger.Max24hVolume == Constants.Max24hVolume ? "" : Number(trigger.Max24hVolume),
-        coinAgeDays = trigger.AgeDaysLowerThan.ToString(CultureInfo.InvariantCulture),
+        coinAgeDays = PropertyValue(activation?.AgeDaysLowerThan),
+        hoursSinceTriggered = PropertyValue(off?.HoursSinceTriggered),
         marketTrends = Options(trends.Select(trend => trend.Name), trigger.MarketTrendName),
-        marketTrendRelations = Options(new[] { "Relative", "Absolute", "Delta" }, trigger.MarketTrendRelation)
-      }).ToArray();
+        marketTrendRelations = RelationOptions(trigger.MarketTrendRelation, off != null)
+      };
     }
-
-    public static object[] OffTriggerRows(IEnumerable<OffTrigger> triggers, IEnumerable<MarketTrend> trends,
-      string settingName, string mainMarket) => (triggers ?? Enumerable.Empty<OffTrigger>())
-      .Select((trigger, index) => (object)new
-      {
-        settingType = "SingleMarketSetting", settingName, mainMarket,
-        rowId = "i" + index,
-        triggerPrefix = "Off",
-        kind = trigger.HoursSinceTriggered > 0 ? "hours"
-          : trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume ? "volume" : "metric",
-        metric = trigger.Metric,
-        isDelta = MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation),
-        deltaLookbackMinutes = PropertyValue(trigger.DeltaLookbackMinutes),
-        tag = trigger.Tag,
-        minChange = trigger.MinChange == Constants.MinTrendChange ? "" : Number(trigger.MinChange),
-        maxChange = trigger.MaxChange == Constants.MaxTrendChange ? "" : Number(trigger.MaxChange),
-        min24hVolume = trigger.Min24hVolume == 0 ? "" : Number(trigger.Min24hVolume),
-        max24hVolume = trigger.Max24hVolume == Constants.Max24hVolume ? "" : Number(trigger.Max24hVolume),
-        hoursSinceTriggered = trigger.HoursSinceTriggered.ToString(CultureInfo.InvariantCulture),
-        marketTrends = Options(trends.Select(trend => trend.Name), trigger.MarketTrendName),
-        marketTrendRelations = Options(new[] { "Relative", "RelativeTrigger", "Absolute", "Delta" }, trigger.MarketTrendRelation)
-      }).ToArray();
 
     public static object[] PropertyRows(Dictionary<string, object> properties, string settingType,
       string settingName, string propertyType) => (properties ?? new Dictionary<string, object>())

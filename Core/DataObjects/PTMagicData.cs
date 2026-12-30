@@ -275,8 +275,39 @@ namespace Core.Main.DataObjects.PTMagicData
     public Dictionary<string, object> IndicatorsProperties { get; set; } = new Dictionary<string, object>();
   }
 
-  public class Trigger
-  { 
+  public interface IMetricTrigger
+  {
+    string Tag { get; }
+    string MarketTrendName { get; }
+    string Metric { get; }
+    string MarketTrendRelation { get; }
+    int? DeltaLookbackMinutes { get; }
+    int? DeltaReferenceMinutes { get; }
+    int? DeltaLongLookbackMinutes { get; }
+    double MinChange { get; }
+    double MaxChange { get; }
+    bool HasMinChange { get; }
+    bool HasMaxChange { get; }
+    MetricBound MinChangeFrom { get; }
+    MetricBound MaxChangeFrom { get; }
+  }
+
+  public sealed class MetricBound
+  {
+    public string MarketTrendName { get; set; }
+    public string Metric { get; set; }
+    [DefaultValue("Absolute")]
+    public string MarketTrendRelation { get; set; } = "Absolute";
+    public int? DeltaLookbackMinutes { get; set; }
+    public int? DeltaReferenceMinutes { get; set; }
+    public int? DeltaLongLookbackMinutes { get; set; }
+    public string Scope { get; set; }
+    [DefaultValue(1.0)]
+    public double Multiplier { get; set; } = 1;
+  }
+
+  public abstract class MetricTrigger : IMetricTrigger
+  {
     [DefaultValue("")]
     public string Tag { get; set; } = "";
 
@@ -294,55 +325,49 @@ namespace Core.Main.DataObjects.PTMagicData
     // Delta compares the same reading this many minutes earlier. Omit for TrendMinutes.
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public int? DeltaLookbackMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? DeltaReferenceMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? DeltaLongLookbackMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public MetricBound MinChangeFrom { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public MetricBound MaxChangeFrom { get; set; }
 
-    [DefaultValue(Constants.MaxTrendChange)]
-    public double MaxChange { get; set; } = Constants.MaxTrendChange;
+    // A missing fixed side and an explicitly configured legacy default are
+    // different when validating a live bound or evaluating a scaled value.
+    private double? _minChange;
+    private double? _maxChange;
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Include)]
+    public double MaxChange { get => _maxChange ?? Constants.MaxTrendChange; set => _maxChange = value; }
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Include)]
+    public double MinChange { get => _minChange ?? Constants.MinTrendChange; set => _minChange = value; }
 
-    [DefaultValue(Constants.MinTrendChange)]
-    public double MinChange { get; set; } = Constants.MinTrendChange;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+    public bool HasMinChange => _minChange.HasValue;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+    public bool HasMaxChange => _maxChange.HasValue;
+    public bool ShouldSerializeMinChange() => HasMinChange;
+    public bool ShouldSerializeMaxChange() => HasMaxChange;
+    public void ClearMinChange() => _minChange = null;
+    public void ClearMaxChange() => _maxChange = null;
 
     [DefaultValue(Constants.Max24hVolume)]
     public double Max24hVolume { get; set; } = Constants.Max24hVolume;
 
     [DefaultValue(0.0)]
     public double Min24hVolume { get; set; } = 0.0;
+  }
 
-    [DefaultValue(0)]
+  public class Trigger : MetricTrigger
+  {
+    [DefaultValue(0), Newtonsoft.Json.JsonProperty(Order = 1)]
     public int AgeDaysLowerThan { get; set; } = 0;
   }
 
-  public class OffTrigger
-  { 
-    [DefaultValue("")]
-    public string Tag { get; set; } = "";
-
-    [DefaultValue("")]
-    public string MarketTrendName { get; set; } = "";
-
-    // Blank/omitted selects normalized PriceTrend for Binance Exchange trends.
-    [DefaultValue("")]
-    public string Metric { get; set; } = "";
-
-    [DefaultValue("Relative")]
-    public string MarketTrendRelation { get; set; } = "Relative";
-
-    // Delta compares the same reading this many minutes earlier. Omit for TrendMinutes.
-    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
-    public int? DeltaLookbackMinutes { get; set; }
-
-    [DefaultValue(Constants.MaxTrendChange)]
-    public double MaxChange { get; set; } = Constants.MaxTrendChange;
-
-    [DefaultValue(Constants.MinTrendChange)]
-    public double MinChange { get; set; } = Constants.MinTrendChange;
-
-    [DefaultValue(Constants.Max24hVolume)]
-    public double Max24hVolume { get; set; } = Constants.Max24hVolume;
-
-    [DefaultValue(0.0)]
-    public double Min24hVolume { get; set; } = 0.0;
-
-    [DefaultValue(0)]
+  public class OffTrigger : MetricTrigger
+  {
+    [DefaultValue(0), Newtonsoft.Json.JsonProperty(Order = 1)]
     public int HoursSinceTriggered { get; set; } = 0;
   }
 
@@ -411,6 +436,12 @@ namespace Core.Main.DataObjects.PTMagicData
     public bool IsSOMActive { get; set; } = false;
     public Dictionary<string, MarketPairSummary> MarketSummary { get; set; } = new Dictionary<string, MarketPairSummary>();
     public Dictionary<string, List<MarketTrendChange>> MarketTrendChanges { get; set; } = new Dictionary<string, List<MarketTrendChange>>();
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public Dictionary<string, GlobalSettingTriggerSummary> OffTriggerReadings { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public List<string> HeldDefenseComparisons { get; set; }
+    public static string OffTriggerKey(string setting, string symbol, int oneBasedIndex) =>
+      setting + "|" + symbol + "|" + oneBasedIndex;
     public List<GlobalSettingSummary> GlobalSettingSummary { get; set; } = new List<DataObjects.PTMagicData.GlobalSettingSummary>();
     public double BuyValue { get; set; } = 0;
     public double TrailingBuy { get; set; } = 0;
@@ -465,6 +496,16 @@ namespace Core.Main.DataObjects.PTMagicData
     public string Metric { get; set; } = "";
     public string MarketTrendRelation { get; set; } = "";
     public int? DeltaLookbackMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? DeltaReferenceMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? DeltaLongLookbackMinutes { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public double? PlainDelta { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public double? UsualDelta { get; set; }
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string ComparisonDetail { get; set; }
     // Distinguishes an explicitly selected metric from a legacy trend trigger
     // whose omitted Metric is evaluated through the implicit PriceTrend.
     public bool MetricWasExplicit { get; set; } = false;

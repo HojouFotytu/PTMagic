@@ -89,15 +89,30 @@
                 <span>@mps.LatestPrice.ToString("#,#0.00000000", new System.Globalization.CultureInfo("en-US")) @Model.Summary.MainMarket</span>
               }
             </td>
-            <td class="text-right" title="@String.Join(Environment.NewLine, smsSummary.TriggerSnapshot?.MatchedTriggersContent ?? new List<string>())">
-              @Core.Helper.SystemHelper.SplitCamelCase(smsSummary.SingleMarketSetting.SettingName)
+            <td class="text-right">
+              @{
+                var matches = smsSummary.TriggerSnapshot?.MatchedTriggersContent;
+                string setting = Core.Helper.SystemHelper.SplitCamelCase(smsSummary.SingleMarketSetting.SettingName);
+              }
+              @if (matches?.Count > 0 && smsSummary.SingleMarketSetting.Triggers?.Any(ManageSMSModel.UsesComparisonReport) == true) {
+                <details>
+                  <summary>@setting</summary>
+                  @foreach (string match in matches) {
+                    <div class="text-left text-break">@match</div>
+                  }
+                </details>
+              } else {
+                <span title="@String.Join(Environment.NewLine, matches ?? new List<string>())">@setting</span>
+              }
             </td>
             <td>
               @Core.Helper.SystemHelper.GetProperDurationTime(activeSeconds)
             </td>
             <td>
               @if (settingHasOffTriggers) {
+                int offIndex = 0;
                 foreach (Core.Main.DataObjects.PTMagicData.OffTrigger ot in smsSummary.SingleMarketSetting.OffTriggers) {
+                  offIndex++;
                   string triggerTextClass = "text-danger";
                   if (ot.HoursSinceTriggered > 0) {
                     triggerTextClass = (activeHours >= ot.HoursSinceTriggered) ? "text-success" : "text-danger";
@@ -124,7 +139,10 @@
                     triggerTextClass = (mps.Latest24hVolume <= ot.Max24hVolume) ? "text-success" : "text-danger";
                     <p class="@triggerTextClass"><span>Max 24h Volume</span><span class="pull-right">@ot.Max24hVolume.ToString("#,#0.00000000", new System.Globalization.CultureInfo("en-US")) @Model.Summary.MainMarket</span></p>
                   }
-                  if (!ot.MarketTrendName.Equals("")) {
+                  if (ManageSMSModel.UsesComparisonReport(ot)) {
+                    var reading = Model.GetOffTriggerComparison(ot, smsSummary.SingleMarketSetting.SettingName, smsSummary.Market, offIndex);
+                    <p class="@reading.ColorClass" title="@reading.Tooltip"><span>@reading.Label</span> <span class="pull-right">@reading.Bounds</span></p>
+                  } else if (!ot.MarketTrendName.Equals("")) {
                     bool isDelta = MarketTrendDeltaSelection.IsDelta(ot.MarketTrendRelation);
                     string label;
                     if (isDelta) {
@@ -134,7 +152,7 @@
                     } else {
                       label = Core.Helper.SystemHelper.SplitCamelCase(ot.MarketTrendName) + " (" + Core.Helper.SystemHelper.SplitCamelCase(ot.MarketTrendRelation) + ")";
                       double trendChange = Model.GetTrendChange(ot.MarketTrendName, mps, smsSummary.TriggerSnapshot, ot.MarketTrendRelation);
-                      triggerTextClass = (trendChange >= ot.MinChange && trendChange <= ot.MaxChange) ? "text-success" : "text-danger";
+                      triggerTextClass = (trendChange >= ot.MinChange && trendChange < ot.MaxChange) ? "text-success" : "text-danger";
                     }
                     <p class="@triggerTextClass">
                       <span>@label</span>
@@ -158,7 +176,9 @@
             </td>
             <td class="text-center">
               @if (settingHasOffTriggers) {
+                int offIndex = 0;
                 foreach (Core.Main.DataObjects.PTMagicData.OffTrigger ot in smsSummary.SingleMarketSetting.OffTriggers) {
+                  offIndex++;
                   string triggerTextClass = "text-danger";
                   if (ot.HoursSinceTriggered > 0) {
                     triggerTextClass = (activeHours >= ot.HoursSinceTriggered) ? "text-success" : "text-danger";
@@ -172,13 +192,16 @@
                     triggerTextClass = (mps.Latest24hVolume <= ot.Max24hVolume) ? "text-success" : "text-danger";
                     <p class="@triggerTextClass">@Math.Round(mps.Latest24hVolume, 0).ToString("#,#0", new System.Globalization.CultureInfo("en-US")) @Model.Summary.MainMarket</p>
                   }
-                  if (!ot.MarketTrendName.Equals("")) {
+                  if (ManageSMSModel.UsesComparisonReport(ot)) {
+                    var reading = Model.GetOffTriggerComparison(ot, smsSummary.SingleMarketSetting.SettingName, smsSummary.Market, offIndex);
+                    <p class="@reading.ColorClass" title="@reading.Tooltip">@reading.Value</p>
+                  } else if (!ot.MarketTrendName.Equals("")) {
                     if (MarketTrendDeltaSelection.IsDelta(ot.MarketTrendRelation)) {
                       var delta = Model.GetOffTriggerDelta(ot, smsSummary.Market);
                       <p class="@delta.ColorClass">@delta.Value</p>
                     } else if (mps.MarketTrendChanges.ContainsKey(ot.MarketTrendName)) {
                       double trendChange = Model.GetTrendChange(ot.MarketTrendName, mps, smsSummary.TriggerSnapshot, ot.MarketTrendRelation);
-                      triggerTextClass = (trendChange >= ot.MinChange && trendChange <= ot.MaxChange) ? "text-success" : "text-danger";
+                      triggerTextClass = (trendChange >= ot.MinChange && trendChange < ot.MaxChange) ? "text-success" : "text-danger";
                       string trendChangeOutput = trendChange.ToString("#,#0.00", new System.Globalization.CultureInfo("en-US"));
                       <p class="@triggerTextClass">@trendChangeOutput%</p>
                     }

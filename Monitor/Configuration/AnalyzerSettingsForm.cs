@@ -20,9 +20,9 @@ namespace Monitor.Configuration
   /// </summary>
   public static class AnalyzerSettingsForm
   {
-    public const string Version = "3";
-    private static readonly string[] MetricFields =
-      { "MarketTrendName", "Metric", "Tag", "MarketTrendRelation", "DeltaLookbackMinutes", "MinChange", "MaxChange" };
+    public const string Version = "4";
+    private static readonly string[] ReadingFields =
+      { "MarketTrendName", "Metric", "MarketTrendRelation", "DeltaLookbackMinutes", "DeltaReferenceMinutes", "DeltaLongLookbackMinutes" };
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     public static string Revision(AnalyzerSettings settings) =>
@@ -69,6 +69,28 @@ namespace Monitor.Configuration
         trends.Add(trend);
       }
       updated.MarketAnalyzer.MarketTrends = trends;
+      SetFields(updated, form, "AnalyzerSettings_", new[] { "HeldMarketDefenseProperty" });
+      foreach (int level in new[] { 1, 2 })
+      {
+        string prefix = $"MarketAnalyzer_HeldMarketDefense_{level}|";
+        if (!form.ContainsKey(prefix + "Enabled")) continue;
+        var rule = updated.HeldMarketDefense?.SingleOrDefault(item => item.Level == level);
+        string enabled = Read(form, prefix + "Enabled");
+        if (enabled == "false")
+        {
+          if (rule != null) updated.HeldMarketDefense.Remove(rule);
+          continue;
+        }
+        if (enabled != "true" || !form.ContainsKey(prefix + "TriggersRendered"))
+          throw new InvalidOperationException($"Incomplete held-market defense level {level}. Reload the editor.");
+        if (rule == null)
+        {
+          rule = new HeldMarketDefenseRule { Level = level };
+          (updated.HeldMarketDefense ??= new()).Add(rule);
+        }
+        SetFields(rule, form, prefix, new[] { "TriggerConnection" });
+        rule.Triggers = ReadTriggers(rule.Triggers, form, prefix, false);
+      }
 
       List<GlobalSetting> globals = new List<GlobalSetting>();
       foreach (string key in ParentKeys(form, "MarketAnalyzer_GlobalSetting_", "SettingName"))
@@ -130,8 +152,7 @@ namespace Monitor.Configuration
         string kind = Read(form, prefix + "Kind");
         if (kind == "metric")
         {
-          SetFields(trigger, form, prefix, MetricFields);
-          if (SwitchedOffDelta(form, prefix, trigger.MarketTrendRelation)) trigger.DeltaLookbackMinutes = null;
+          ReadMetric(trigger, form, prefix);
         }
         else if (single && kind == "volume")
         {
@@ -158,8 +179,7 @@ namespace Monitor.Configuration
         string kind = Read(form, prefix + "Kind");
         if (kind == "metric")
         {
-          SetFields(trigger, form, prefix, MetricFields);
-          if (SwitchedOffDelta(form, prefix, trigger.MarketTrendRelation)) trigger.DeltaLookbackMinutes = null;
+          ReadMetric(trigger, form, prefix);
         }
         else if (kind == "volume")
           SetFields(trigger, form, prefix, new[] { "Tag", "Min24hVolume", "Max24hVolume" });
@@ -171,11 +191,47 @@ namespace Monitor.Configuration
       return original == null && result.Count == 0 ? null : result;
     }
 
-    // Disabled fields are not submitted. Clear a previous override when changing relation,
-    // but leave an unrendered Delta field untouched and validate explicit inputs normally.
-    private static bool SwitchedOffDelta(IReadOnlyDictionary<string, string[]> form, string prefix, string relation) =>
-      form.ContainsKey(prefix + "MarketTrendRelation") && !MarketTrendDeltaSelection.IsDelta(relation)
-        && !form.ContainsKey(prefix + "DeltaLookbackMinutes");
+    private static void ReadMetric(MetricTrigger trigger, IReadOnlyDictionary<string, string[]> form, string prefix)
+    {
+      SetFields(trigger, form, prefix, new[] { "Tag" });
+      SetFields(trigger, form, prefix, ReadingFields);
+      // Only clear hidden fields when the relation was submitted. Explicit inputs
+      // are checked by Core even if the editor would normally disable them.
+      if (form.ContainsKey(prefix + "MarketTrendRelation"))
+      {
+        if (!MarketTrendDeltaSelection.IsDeltaRelation(trigger.MarketTrendRelation) &&
+            !form.ContainsKey(prefix + "DeltaLookbackMinutes")) trigger.DeltaLookbackMinutes = null;
+        if (!MarketTrendDeltaSelection.IsScaled(trigger.MarketTrendRelation) &&
+            !form.ContainsKey(prefix + "DeltaReferenceMinutes")) trigger.DeltaReferenceMinutes = null;
+        if (!MarketTrendDeltaSelection.IsAcceleration(trigger.MarketTrendRelation) &&
+            !form.ContainsKey(prefix + "DeltaLongLookbackMinutes")) trigger.DeltaLongLookbackMinutes = null;
+      }
+      trigger.MinChangeFrom = ReadBound("MinChange", trigger.MinChangeFrom);
+      trigger.MaxChangeFrom = ReadBound("MaxChange", trigger.MaxChangeFrom);
+
+      MetricBound ReadBound(string field, MetricBound original)
+      {
+        string key = prefix + field;
+        string nested = key + "From.";
+        bool hasLive = form.ContainsKey(nested + "MarketTrendName");
+        string mode = form.ContainsKey(key + "Mode") ? Read(form, key + "Mode") : null;
+        if (mode == null && !hasLive && !form.ContainsKey(key)) return original;
+        if (mode != null && (mode != (hasLive ? "live" : "fixed") || (!hasLive && !form.ContainsKey(key))))
+          throw new InvalidOperationException($"Incomplete {field} editor for {prefix}. Reload the editor.");
+        if (form.ContainsKey(key) && !String.IsNullOrWhiteSpace(Read(form, key)))
+          SetFields(trigger, form, prefix, new[] { field });
+        else if (field == "MinChange") trigger.ClearMinChange();
+        else trigger.ClearMaxChange();
+        if (!hasLive) return null;
+
+        // Rebuild the selected reading. Switching its relation must discard
+        // lookbacks disabled by the new selection.
+        var bound = new MetricBound();
+        SetFields(bound, form, nested, ReadingFields);
+        SetFields(bound, form, nested, new[] { "Scope", "Multiplier" });
+        return bound;
+      }
+    }
 
     private static IEnumerable<string> RowOrder(IReadOnlyDictionary<string, string[]> form, string key)
     {
@@ -245,9 +301,8 @@ namespace Monitor.Configuration
         {
           if (value.Length == 0)
           {
-            property.SetValue(target, field == "MinChange" ? Constants.MinTrendChange
-              : field == "MaxChange" ? Constants.MaxTrendChange
-              : field == "Max24hVolume" ? Constants.Max24hVolume : 0.0);
+            property.SetValue(target, field == "Max24hVolume" ? Constants.Max24hVolume
+              : field == "Multiplier" ? 1.0 : 0.0);
           }
           else
           {

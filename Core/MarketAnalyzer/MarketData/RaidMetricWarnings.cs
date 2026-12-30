@@ -348,7 +348,7 @@ namespace Core.MarketAnalyzer.MarketData
           deltas == null || !deltas.TryGetValue(issue.Trend, out var delta))
         return false;
       return issue.ReportedCauses.All(cause =>
-        MarketTrendDeltaSelection.IsDelta(cause.Relation) &&
+        MarketTrendDeltaSelection.IsDeltaRelation(cause.Relation) &&
         !String.IsNullOrWhiteSpace(cause.Market) &&
         Contains(cause.Reason, PricePathEfficiencyEngine.FlatPathUnavailableReason) &&
         delta.TryGet(issue.Metric, cause.Market, out var observation, cause.Caller?.DeltaLookbackMinutes) &&

@@ -91,7 +91,7 @@ namespace Monitor.Pages
       }
 
       if (SingleMarketSettingSummaries.Any(summary =>
-        summary.SingleMarketSetting?.OffTriggers?.Any(trigger => MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation)) == true))
+        summary.SingleMarketSetting?.OffTriggers?.Any(trigger => !UsesComparisonReport(trigger) && MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation)) == true))
         Analytics = AnalyticsDisplay.ReadSnapshot(PTMagicBasePath, out _);
 
       string notification = GetStringParameter("n", "");
@@ -109,7 +109,7 @@ namespace Monitor.Pages
       double? value = null;
       // A snapshot from a different raid, length or symbol cannot stand in for
       // this comparison. The legacy PriceTrend summary has no Delta values.
-      if (Analytics != null && Analytics.TimestampUtc == Summary.AnalysisAsOfUtc &&
+      if (!UsesComparisonReport(trigger) && Analytics != null && Analytics.TimestampUtc == Summary.AnalysisAsOfUtc &&
           Analytics.Trends.TryGetValue(trigger.MarketTrendName, out var trend))
       {
         minutes ??= trend.TrendMinutes;
@@ -121,6 +121,47 @@ namespace Monitor.Pages
       string color = !value.HasValue ? "text-muted" :
         value >= trigger.MinChange && value < trigger.MaxChange ? "text-success" : "text-danger";
       return (label, AnalyticsDisplay.DeltaValue(trigger.Metric, value), color);
+    }
+
+    public static bool UsesComparisonReport(IMetricTrigger trigger) =>
+      trigger.MinChangeFrom != null || trigger.MaxChangeFrom != null ||
+      MarketTrendDeltaSelection.IsScaled(trigger.MarketTrendRelation) ||
+      MarketTrendDeltaSelection.IsAcceleration(trigger.MarketTrendRelation);
+
+    public (string Label, string Value, string ColorClass, string Bounds, string Tooltip) GetOffTriggerComparison(
+      OffTrigger trigger, string setting, string symbol, int oneBasedIndex)
+    {
+      // Derived values and live thresholds must come from the same evaluation.
+      // A cached SMS definition can lag the Summary after a config edit.
+      GlobalSettingTriggerSummary reading = null;
+      Summary.OffTriggerReadings?.TryGetValue(
+        Core.Main.DataObjects.PTMagicData.Summary.OffTriggerKey(setting, symbol, oneBasedIndex), out reading);
+      string metric = MarketTrendMetrics.Normalize(trigger.Metric);
+      string relation = trigger.MarketTrendRelation;
+      if (reading != null &&
+          (!String.Equals(reading.MarketTrendName, trigger.MarketTrendName, StringComparison.OrdinalIgnoreCase) ||
+           !String.Equals(reading.Metric, metric, StringComparison.OrdinalIgnoreCase) ||
+           !String.Equals(reading.MarketTrendRelation, relation, StringComparison.OrdinalIgnoreCase) ||
+           reading.Tag != trigger.Tag ||
+           (trigger.DeltaLookbackMinutes.HasValue && trigger.DeltaLookbackMinutes != reading.DeltaLookbackMinutes) ||
+           (trigger.DeltaReferenceMinutes.HasValue && trigger.DeltaReferenceMinutes != reading.DeltaReferenceMinutes) ||
+           trigger.DeltaLongLookbackMinutes != reading.DeltaLongLookbackMinutes))
+        reading = null;
+
+      string label = trigger.MarketTrendName + " / " + metric + " " +
+        AnalyticsDisplay.ReadingLabel(relation, reading?.DeltaLookbackMinutes ?? trigger.DeltaLookbackMinutes,
+          reading?.DeltaReferenceMinutes ?? trigger.DeltaReferenceMinutes, trigger.DeltaLongLookbackMinutes);
+      bool available = reading?.Value is double value && Double.IsFinite(value) &&
+        (reading.Result == "TRUE" || reading.Result == "FALSE");
+      string color = !available ? "text-muted" : reading.Result == "TRUE" ? "text-success" : "text-danger";
+      string Display(double? n) => AnalyticsDisplay.DeltaValue(metric, n, relation);
+      var bounds = new List<string>();
+      if (trigger.MinChangeFrom != null) bounds.Add("≥ " + (available ? Display(reading.MinChange) : "live"));
+      else if (trigger.HasMinChange) bounds.Add("≥ " + Display(trigger.MinChange));
+      if (trigger.MaxChangeFrom != null) bounds.Add("< " + (available ? Display(reading.MaxChange) : "live"));
+      else if (trigger.HasMaxChange) bounds.Add("< " + Display(trigger.MaxChange));
+      return (label, Display(available ? reading.Value : null), color, String.Join(", ", bounds),
+        reading == null ? "No matching comparison in the current analysis." : AnalyticsDisplay.ReadingTooltip(reading));
     }
 
     public double GetTrendChange(string marketTrend, MarketPairSummary mps, TriggerSnapshot ts, string marketTrendRelation)

@@ -68,7 +68,8 @@ namespace Core.Helper
             errors.Add("TEMPLATE is reserved for shared preset files. Use UseTemplate on a Global instead.");
           string context = "GlobalSetting '" + setting.SettingName + "'";
           PairsMetricFormula.Validate(context, true, setting.PairsProperties, setting.DCAProperties,
-            setting.IndicatorsProperties, trends, settings.HeldMarketDefense?.Count > 0 ? settings.HeldMarketDefenseProperty : null, errors);
+            setting.IndicatorsProperties, trends, settings.MarketAnalyzer.CandleIntervalMinutes,
+            settings.HeldMarketDefense?.Count > 0 ? settings.HeldMarketDefenseProperty : null, errors);
           if (setting.Triggers == null)
           {
             errors.Add(context + " must have a Triggers array (empty is allowed for the default).");
@@ -113,7 +114,7 @@ namespace Core.Helper
           if (!CheckSettingName(setting?.SettingName, "SingleMarketSetting", names, errors)) continue;
           string context = "SingleMarketSetting '" + setting.SettingName + "'";
           PairsMetricFormula.Validate(context, false, setting.PairsProperties, setting.DCAProperties,
-            setting.IndicatorsProperties, trends, null, errors);
+            setting.IndicatorsProperties, trends, settings.MarketAnalyzer.CandleIntervalMinutes, null, errors);
           if (setting.Triggers == null)
           {
             errors.Add(context + " must have a Triggers array.");
@@ -140,8 +141,7 @@ namespace Core.Helper
             CheckTag(trigger.Tag, source, customOff, offTags, errors);
             // Match the actual off-trigger precedence (time, volume, metric).
             bool hasVolume = trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume;
-            CheckReference(trigger.MarketTrendName, trigger.Metric, trigger.MarketTrendRelation,
-              trigger.DeltaLookbackMinutes, trigger.HoursSinceTriggered <= 0 && !hasVolume, false,
+            CheckReference(trigger, trigger.HoursSinceTriggered <= 0 && !hasVolume, false,
               settings.MarketAnalyzer.CandleIntervalMinutes, source, trends, errors);
           }
           if (errors.Count == beforeOff)
@@ -204,34 +204,50 @@ namespace Core.Helper
                 : "Recovery requires complete closed candles for the market group."));
         }
       }
+      void Warn(MetricReadingRequest reading, bool global, string context) =>
+        AddMetricWarning(settings, reading.Trend, reading.Metric,
+          reading.LongLookback ?? reading.Lookback, global, context, warnings);
+
+      void CheckTrigger(IMetricTrigger trigger, bool global, string context)
+      {
+        if (trigger == null) return;
+        Warn(MetricReadingRequest.From(trigger), global, context);
+        if (trigger.MinChangeFrom is MetricBound min)
+          Warn(MetricReadingRequest.From(min), global || !String.IsNullOrWhiteSpace(min.Scope), context + " MinChangeFrom");
+        if (trigger.MaxChangeFrom is MetricBound max)
+          Warn(MetricReadingRequest.From(max), global || !String.IsNullOrWhiteSpace(max.Scope), context + " MaxChangeFrom");
+      }
+
+      void CheckPairs(Dictionary<string, object> pairs, bool global, string context)
+      {
+        if (pairs == null) return;
+        foreach (var property in pairs)
+          if (PairsMetricFormula.Parse(property.Value) is { } formula && formula.Reading.Lookback.HasValue)
+            Warn(formula.Reading, global, context + " " + property.Key);
+      }
+
       foreach (GlobalSetting setting in settings.GlobalSettings ?? new List<GlobalSetting>())
       {
         if (setting == null) continue;
+        string context = "GlobalSetting '" + setting.SettingName + "'";
+        CheckPairs(setting.PairsProperties, true, context);
         foreach (Trigger trigger in setting.Triggers ?? new List<Trigger>())
-        {
-          if (trigger != null) AddMetricWarning(settings, trigger.MarketTrendName, trigger.Metric,
-            trigger.DeltaLookbackMinutes, true, "GlobalSetting '" + setting.SettingName + "'", warnings);
-        }
+          CheckTrigger(trigger, true, context);
       }
       foreach (HeldMarketDefenseRule rule in settings.HeldMarketDefense ?? new List<HeldMarketDefenseRule>())
         foreach (Trigger trigger in rule?.Triggers ?? new List<Trigger>())
-          if (trigger != null) AddMetricWarning(settings, trigger.MarketTrendName, trigger.Metric,
-            trigger.DeltaLookbackMinutes, true, "HeldMarketDefense level " + rule.Level, warnings);
+          CheckTrigger(trigger, true, "HeldMarketDefense level " + rule.Level);
       foreach (SingleMarketSetting setting in settings.SingleMarketSettings ?? new List<SingleMarketSetting>())
       {
         if (setting == null) continue;
+        string context = "SingleMarketSetting '" + setting.SettingName + "'";
+        CheckPairs(setting.PairsProperties, false, context);
         foreach (Trigger trigger in setting.Triggers ?? new List<Trigger>())
-        {
           if (trigger != null && trigger.AgeDaysLowerThan <= 0 && trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume)
-            AddMetricWarning(settings, trigger.MarketTrendName, trigger.Metric, trigger.DeltaLookbackMinutes, false,
-              "SingleMarketSetting '" + setting.SettingName + "'", warnings);
-        }
+            CheckTrigger(trigger, false, context);
         foreach (OffTrigger trigger in setting.OffTriggers ?? new List<OffTrigger>())
-        {
           if (trigger != null && trigger.HoursSinceTriggered <= 0 && trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume)
-            AddMetricWarning(settings, trigger.MarketTrendName, trigger.Metric, trigger.DeltaLookbackMinutes, false,
-              "SingleMarketSetting '" + setting.SettingName + "' OffTrigger", warnings);
-        }
+            CheckTrigger(trigger, false, context + " OffTrigger");
       }
       return warnings.AsReadOnly();
     }
@@ -279,8 +295,7 @@ namespace Core.Helper
         }
         CheckTag(trigger.Tag, source, custom, tags, errors);
         bool hasVolume = trigger.Min24hVolume > 0 || trigger.Max24hVolume < Constants.Max24hVolume;
-        CheckReference(trigger.MarketTrendName, trigger.Metric, trigger.MarketTrendRelation,
-          trigger.DeltaLookbackMinutes, global || (!hasVolume && trigger.AgeDaysLowerThan <= 0),
+        CheckReference(trigger, global || (!hasVolume && trigger.AgeDaysLowerThan <= 0),
           global, sourceMinutes, source, trends, errors);
       }
 
@@ -355,41 +370,138 @@ namespace Core.Helper
       catch (OverflowException) { return false; }
     }
 
-    private static void CheckReference(string name, string metric, string relation, int? deltaLookbackMinutes,
-      bool numeric, bool global, int sourceMinutes, string context, Dictionary<string, MarketTrend> trends, List<string> errors)
+    private static void CheckReference(IMetricTrigger trigger, bool numeric, bool global, int sourceMinutes,
+      string context, Dictionary<string, MarketTrend> trends, List<string> errors)
     {
-      if (numeric && (String.IsNullOrWhiteSpace(name) || !trends.ContainsKey(name)))
+      int first = errors.Count;
+      var reading = MetricReadingRequest.From(trigger);
+      bool bounds = trigger.MinChangeFrom != null || trigger.MaxChangeFrom != null;
+      bool delta = MarketTrendDeltaSelection.IsDeltaRelation(reading.Relation);
+      if (!numeric)
       {
-        errors.Add(context + " references missing MarketTrend '" + (name ?? "") + "'.");
-        return;
+        if (reading.Lookback.HasValue || reading.Reference.HasValue || reading.LongLookback.HasValue || delta || bounds)
+          errors.Add(context + " DeltaLookbackMinutes, Delta relations and live bounds require a numeric MarketTrend trigger.");
+        else if (!KnownRelation(reading.Relation))
+          errors.Add(context + " unknown MarketTrendRelation '" + reading.Relation + "'.");
       }
-      if (deltaLookbackMinutes is not int minutes) return;
-      string normalized = MarketTrendMetrics.Normalize(metric);
-      string field = context + " DeltaLookbackMinutes=" + minutes;
-      if (!numeric || !MarketTrendDeltaSelection.IsDelta(relation))
-        errors.Add(field + " requires a numeric MarketTrend trigger with MarketTrendRelation 'Delta'.");
-      else if (minutes <= 0)
-        errors.Add(field + " must be positive whole minutes or omitted.");
-      else if (!BinanceFuturesAnalyticsRuntime.ValidateMetricReference(trends[name], metric, global, out string error))
-        errors.Add(field + " cannot be used. " + error);
-      else if (BreadthExtremeHistory.Recorded(normalized))
-        errors.Add(field + " cannot be used with " + metric + ", which uses recorded history and does not support Delta.");
-      else if (!FuturesFundingFeatureEngine.IsSettledMetric(normalized) &&
-          MarketTrendTimeframe.IsSupportedSource(sourceMinutes) && minutes % sourceMinutes != 0)
-        errors.Add(field + " must be a positive multiple of " + sourceMinutes + " for the selected candle interval.");
       else
       {
-        var trend = trends[name];
-        try
+        ValidateReading(reading, global, sourceMinutes, context, trends, errors, trigger: true, liveBounds: bounds);
+        if (!Double.IsFinite(trigger.MinChange) || !Double.IsFinite(trigger.MaxChange))
+          errors.Add(context + " fixed bounds must be finite.");
+        CheckBound(trigger.MinChangeFrom, trigger.HasMinChange, "MinChange");
+        CheckBound(trigger.MaxChangeFrom, trigger.HasMaxChange, "MaxChange");
+      }
+
+      if (!String.IsNullOrWhiteSpace(trigger.Tag))
+        for (int i = first; i < errors.Count; i++) errors[i] += " (Tag '" + trigger.Tag + "').";
+
+      void CheckBound(MetricBound bound, bool hasFixed, string field)
+      {
+        if (bound == null) return;
+        string source = context + " " + field + "From";
+        if (hasFixed) errors.Add(source + " cannot be combined with " + field + ".");
+        if (!Double.IsFinite(bound.Multiplier)) errors.Add(source + " Multiplier must be finite.");
+        if (String.IsNullOrWhiteSpace(bound.Metric)) errors.Add(source + " requires a Metric.");
+        bool market = String.Equals(bound.Scope, "Market", StringComparison.OrdinalIgnoreCase);
+        if (!market && !String.IsNullOrWhiteSpace(bound.Scope))
+          errors.Add(source + " Scope must be Market or omitted.");
+        var other = MetricReadingRequest.From(bound);
+        ValidateReading(other, global || market, sourceMinutes, source, trends, errors);
+        if (Unit(reading) != Unit(other))
+          errors.Add(source + " uses different units from " + MarketTrendMetrics.Normalize(reading.Metric) + ".");
+      }
+    }
+
+    // A change in percentage points and an ATR percentage use the same numeric scale.
+    private static string Unit(MetricReadingRequest reading)
+    {
+      if (MarketTrendDeltaSelection.IsScaled(reading.Relation)) return "x";
+      string metric = MarketTrendMetrics.Normalize(reading.Metric);
+      if (metric == MarketTrendMetrics.BreadthExtremeDirection) return "direction";
+      string unit = MarketTrendMetricTriggerResolver.GetUnit(metric);
+      return unit == " pp" ? "%" : unit;
+    }
+
+    internal static bool KnownRelation(string relation) =>
+      MarketTrendDeltaSelection.IsDeltaRelation(relation) ||
+      String.Equals(relation, Constants.MarketTrendRelationAbsolute, StringComparison.OrdinalIgnoreCase) ||
+      String.Equals(relation, Constants.MarketTrendRelationRelative, StringComparison.OrdinalIgnoreCase) ||
+      String.Equals(relation, Constants.MarketTrendRelationRelativeTrigger, StringComparison.OrdinalIgnoreCase);
+
+    internal static void ValidateReading(MetricReadingRequest reading, bool global, int sourceMinutes, string context,
+      Dictionary<string, MarketTrend> trends, List<string> errors, bool trigger = false, bool liveBounds = false)
+    {
+      bool scaled = MarketTrendDeltaSelection.IsScaled(reading.Relation);
+      bool acceleration = MarketTrendDeltaSelection.IsAcceleration(reading.Relation);
+      bool delta = scaled || acceleration || MarketTrendDeltaSelection.IsDelta(reading.Relation);
+      if (!KnownRelation(reading.Relation))
+        errors.Add(context + " unknown MarketTrendRelation '" + reading.Relation + "'.");
+      else if (!trigger && !delta && !String.Equals(reading.Relation, Constants.MarketTrendRelationAbsolute, StringComparison.OrdinalIgnoreCase))
+        errors.Add(context + " MarketTrendRelation must be Absolute, Delta, DeltaScaled or DeltaAcceleration.");
+      if (String.IsNullOrWhiteSpace(reading.Trend) || !trends.TryGetValue(reading.Trend, out var trend))
+      {
+        errors.Add(context + " references missing MarketTrend '" + reading.Trend + "'.");
+        return;
+      }
+
+      if (!delta && reading.Lookback.HasValue)
+        errors.Add(context + " DeltaLookbackMinutes requires a numeric MarketTrend trigger with MarketTrendRelation 'Delta', 'DeltaScaled' or 'DeltaAcceleration'.");
+      if (!scaled && reading.Reference.HasValue)
+        errors.Add(context + " DeltaReferenceMinutes requires DeltaScaled.");
+      if (!acceleration && reading.LongLookback.HasValue)
+        errors.Add(context + " DeltaLongLookbackMinutes requires DeltaAcceleration.");
+
+      // Legacy non-Delta diagnostic settings may deliberately name unavailable metrics.
+      if (trigger && !delta && !liveBounds) return;
+      if (!BinanceFuturesAnalyticsRuntime.ValidateMetricReference(trend, reading.Metric, global, out string error))
+      {
+        errors.Add(context + " " + error);
+        return;
+      }
+      if (!delta) return;
+
+      string metric = MarketTrendMetrics.Normalize(reading.Metric);
+      if (BreadthExtremeHistory.Recorded(metric))
+      {
+        errors.Add(context + " " + metric + " uses recorded history and does not support Delta.");
+        return;
+      }
+
+      int minutes = reading.EffectiveLookback(trend);
+      if (acceleration && !(reading.LongLookback > minutes))
+        errors.Add(context + " DeltaLongLookbackMinutes must exceed DeltaLookbackMinutes.");
+      // Retain PTM-005 behavior for existing plain Delta triggers. New formulas,
+      // live comparisons and derived changes must use complete metric periods.
+      int cadence = scaled || acceleration || !trigger || liveBounds
+        ? DerivedDeltaEngine.CadenceMinutes(trend, metric, sourceMinutes)
+        : FuturesFundingFeatureEngine.IsSettledMetric(metric) ? 0 : sourceMinutes;
+      if (reading.Lookback.HasValue || scaled || acceleration)
+        CheckMinutes("DeltaLookbackMinutes", minutes);
+      if (acceleration && reading.LongLookback.HasValue)
+        CheckMinutes("DeltaLongLookbackMinutes", reading.LongLookback.Value);
+      if (scaled)
+        CheckMinutes("DeltaReferenceMinutes", reading.EffectiveReference(trend), minutes);
+
+      void CheckMinutes(string field, long length, int extra = 0)
+      {
+        string source = context + " " + field + "=" + length;
+        if (length <= 0)
+          errors.Add(source + " must be positive whole minutes.");
+        else if (cadence > 0 && length % cadence != 0)
+          errors.Add(source + " must be a positive multiple of " + cadence + " minutes for this metric.");
+        else
         {
-          long history = MarketTrendHistoryRequirements.FundingMinutes(trend, normalized, 0)
-            ?? trend.TrendMinutes;
-          if (history + minutes > DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60)
-            errors.Add(field + " exceeds the supported history range for MarketTrend '" + name + "'.");
-        }
-        catch (OverflowException)
-        {
-          errors.Add(field + " exceeds the supported funding history range for MarketTrend '" + name + "'.");
+          try
+          {
+            long history = MarketTrendHistoryRequirements.FundingMinutes(trend, metric, 0) ?? trend.TrendMinutes;
+            if (history + length + extra > DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60)
+              errors.Add(source + " exceeds the supported history range for MarketTrend '" + reading.Trend + "'.");
+          }
+          catch (OverflowException)
+          {
+            errors.Add(source + " exceeds the supported funding history range for MarketTrend '" + reading.Trend + "'.");
+          }
         }
       }
     }

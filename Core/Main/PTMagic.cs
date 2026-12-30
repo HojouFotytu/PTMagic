@@ -1763,7 +1763,7 @@ namespace Core.Main
 
     private static int? EffectiveDeltaLookback(MarketTrend trend, string relation, int? configuredMinutes)
     {
-      if (!MarketTrendDeltaSelection.IsDelta(relation)) return null;
+      if (!MarketTrendDeltaSelection.IsDeltaRelation(relation)) return null;
       return configuredMinutes ?? (trend?.TrendMinutes > 0 ? trend.TrendMinutes : (int?)null);
     }
 
@@ -1774,8 +1774,14 @@ namespace Core.Main
       value.ToString(minutes.HasValue ? "G8" : "#,#0.00", System.Globalization.CultureInfo.InvariantCulture);
 
     private void LogSmsDelta(string scope, string setting, string market, int index, MarketTrend trend,
-      string metric, string relation, int? lookback, bool? result, double value)
+      string metric, string relation, int? lookback, bool? result, double value, ComparisonEvidence evidence)
     {
+      if (evidence != null)
+      {
+        Log.DoLogDebug(scope + " '" + setting + "' #" + index + " " + market + " " + evidence + " " +
+          (result?.ToString() ?? "UNAVAILABLE"));
+        return;
+      }
       if (EffectiveDeltaLookback(trend, relation, lookback) is not int minutes) return;
       string reading = result.HasValue
         ? FormatTriggerValue(value, minutes) + MarketTrendMetricTriggerResolver.GetUnit(metric) + " " + result
@@ -1828,21 +1834,21 @@ namespace Core.Main
                     settingTriggerDetails.Add(triggerDetail);
                     if (marketTrend != null)
                     {
-                        // Omitted Metric uses normalized PriceTrend; named metrics use the same engine.
-                        bool useNormalizedMetric = Core.MarketAnalyzer.MarketData.MarketTrendMetricTriggerResolver.UsesNormalizedMetric(marketTrend, trigger.Metric, this.PTMagicConfiguration.GeneralSettings.Application.Exchange);
-                        double resolvedMetricValue = 0;
-                        string metricError = "";
-                        bool hasMetricValue = useNormalizedMetric &&
-                          Core.MarketAnalyzer.MarketData.MarketTrendMetricTriggerResolver.TryResolveGlobal(
-                            this.PTMagicConfiguration, marketTrend, trigger.Metric,
-                            trigger.MarketTrendRelation, out resolvedMetricValue, out metricError, trigger.DeltaLookbackMinutes);
+                        var comparison = MarketTrendMetricTriggerResolver.Evaluate(PTMagicConfiguration, marketTrend, trigger);
+                        comparison.Describe(triggerDetail);
+                        bool hasMetricValue = comparison.Available;
+                        double resolvedMetricValue = comparison.Value;
+                        string metricError = comparison.Error;
                         this.CaptureDecisionMetric(marketTrend, trigger.Metric, null, trigger.MarketTrendRelation,
                           hasMetricValue ? resolvedMetricValue : (double?)null, metricError,
-                          "GlobalSetting", globalSetting.SettingName, "#" + (orderedTriggerResults.Count + 1), trigger.DeltaLookbackMinutes);
+                          "GlobalSetting", globalSetting.SettingName, "#" + (orderedTriggerResults.Count + 1),
+                          trigger.DeltaLookbackMinutes, comparison.Evidence);
+                        if (!hasMetricValue && comparison.Evidence != null)
+                          Log.DoLogDebug(triggerDetail.ComparisonDetail + " UNAVAILABLE " + metricError);
                         if (hasMetricValue)
                         {
                             double averageMarketTrendChange = resolvedMetricValue;
-                            bool isTriggered = averageMarketTrendChange >= trigger.MinChange && averageMarketTrendChange < trigger.MaxChange;
+                            bool isTriggered = comparison.Triggered;
                             triggerDetail.Value = averageMarketTrendChange;
                             triggerDetail.Result = isTriggered ? "TRUE" : "FALSE";
                             Core.MarketAnalyzer.MarketData.TriggerTruthValue value = isTriggered
@@ -1854,7 +1860,8 @@ namespace Core.Main
                               triggerResults[trigger.Tag] = value;
                             }
 
-                            string metricLabel = " [" + triggerDetail.Metric + "]" + DeltaLabel(triggerDetail.DeltaLookbackMinutes);
+                            string metricLabel = triggerDetail.ComparisonDetail != null ? " [" + triggerDetail.ComparisonDetail + "]"
+                              : " [" + triggerDetail.Metric + "]" + DeltaLabel(triggerDetail.DeltaLookbackMinutes);
                             string triggerUnit = triggerDetail.Unit;
                             string formattedValue = FormatTriggerValue(averageMarketTrendChange, triggerDetail.DeltaLookbackMinutes) + triggerUnit;
                             if (isTriggered)
@@ -1862,14 +1869,14 @@ namespace Core.Main
                                 this.Log.DoLogInfo("Trigger '" + trigger.MarketTrendName + "'" + metricLabel + " triggered! Value = " + formattedValue);
 
                                 string triggerContent = trigger.MarketTrendName + metricLabel + " - ";
-                                if (trigger.MinChange != Constants.MinTrendChange)
+                                if (trigger.MinChangeFrom != null || trigger.MinChange != Constants.MinTrendChange)
                                 {
-                                    triggerContent += " - Min: " + FormatTriggerValue(trigger.MinChange, triggerDetail.DeltaLookbackMinutes) + triggerUnit;
+                                    triggerContent += " - Min: " + FormatTriggerValue(triggerDetail.MinChange, triggerDetail.DeltaLookbackMinutes) + triggerUnit;
                                 }
 
-                                if (trigger.MaxChange != Constants.MaxTrendChange)
+                                if (trigger.MaxChangeFrom != null || trigger.MaxChange != Constants.MaxTrendChange)
                                 {
-                                    triggerContent += " - Max: " + FormatTriggerValue(trigger.MaxChange, triggerDetail.DeltaLookbackMinutes) + triggerUnit;
+                                    triggerContent += " - Max: " + FormatTriggerValue(triggerDetail.MaxChange, triggerDetail.DeltaLookbackMinutes) + triggerUnit;
                                 }
 
                                 matchedTriggers.Add(triggerContent);
@@ -2015,25 +2022,34 @@ namespace Core.Main
         {
           MarketTrend trend = settings.MarketAnalyzer.MarketTrends.Find(item =>
             String.Equals(item.Name, trigger.MarketTrendName, StringComparison.OrdinalIgnoreCase));
-          bool valid = MarketTrendMetricTriggerResolver.TryResolveGlobal(PTMagicConfiguration, trend,
-            trigger.Metric, trigger.MarketTrendRelation, out double value, out string reason, trigger.DeltaLookbackMinutes);
-          TriggerTruthValue result = !valid ? TriggerTruthValue.Unavailable :
-            value >= trigger.MinChange && value < trigger.MaxChange ? TriggerTruthValue.True : TriggerTruthValue.False;
+          var comparison = MarketTrendMetricTriggerResolver.Evaluate(PTMagicConfiguration, trend, trigger);
+          TriggerTruthValue result = !comparison.Available ? TriggerTruthValue.Unavailable :
+            comparison.Triggered ? TriggerTruthValue.True : TriggerTruthValue.False;
           ordered.Add(result);
           if (!String.IsNullOrWhiteSpace(trigger.Tag)) tagged[trigger.Tag] = result;
           CaptureDecisionMetric(trend, trigger.Metric, null, trigger.MarketTrendRelation,
-            valid ? value : (double?)null, reason, "HeldMarketDefense", rule.Level.ToString(), "#" + ordered.Count, trigger.DeltaLookbackMinutes);
-          if (Log.IsDebugEnabled && EffectiveDeltaLookback(trend, trigger.MarketTrendRelation, trigger.DeltaLookbackMinutes) is int minutes)
+            comparison.Available ? comparison.Value : (double?)null, comparison.Error, "HeldMarketDefense", rule.Level.ToString(),
+            "#" + ordered.Count, trigger.DeltaLookbackMinutes, comparison.Evidence);
+          if (comparison.Evidence != null && LastRuntimeSummary != null)
+          {
+            LastRuntimeSummary.HeldDefenseComparisons ??= new List<string>();
+            LastRuntimeSummary.HeldDefenseComparisons.Add(
+              $"Level {rule.Level} #{ordered.Count} {result} • {comparison.Evidence} {comparison.Error}".TrimEnd());
+          }
+          if (Log.IsDebugEnabled && comparison.Evidence != null)
+            Log.DoLogDebug("Held market defense " + rule.Level + " " + comparison.Evidence + " " + result);
+          else if (Log.IsDebugEnabled && EffectiveDeltaLookback(trend, trigger.MarketTrendRelation, trigger.DeltaLookbackMinutes) is int minutes)
             Log.DoLogDebug("Held market defense " + rule.Level + " " + trigger.MarketTrendName + " [" +
               MarketTrendMetrics.Normalize(trigger.Metric) + "]" + DeltaLabel(minutes) + " " + result + " " +
-              (valid ? FormatTriggerValue(value, minutes) + MarketTrendMetricTriggerResolver.GetUnit(trigger.Metric) : reason));
+              (comparison.Available ? FormatTriggerValue(comparison.Value, minutes) +
+                MarketTrendMetricTriggerResolver.GetUnit(trigger.Metric) : comparison.Error));
         }
         observations.Add((rule.Level, ThreeValuedTriggerLogic.Evaluate(rule.TriggerConnection, ordered, tagged)));
       }
 
       var prior = _configurationDelivery.StateFor(PTMagicConfiguration.GeneralSettings.Application.TestMode);
       // A different side or revised evidence definition may use the same numeric PT property.
-      _desiredHeldPolicyHash = ConfigurationPayload.Hash(JsonConvert.SerializeObject(settings.HeldMarketDefense));
+      _desiredHeldPolicyHash = HeldMarketDefensePolicy.PolicyHash(settings.HeldMarketDefense);
       int? previous = prior?.PreviousDefenseFor(DestinationFingerprint(), settings.HeldMarketDefenseProperty, _desiredHeldPolicyHash);
       _desiredHeldDefense = HeldMarketDefensePolicy.Apply(PairsLines, settings.HeldMarketDefenseProperty,
         previous, observations);
@@ -2264,17 +2280,15 @@ namespace Core.Main
                         .Find(mt => mt.Name.Equals(offTrigger.MarketTrendName, StringComparison.OrdinalIgnoreCase));
                       if (Core.MarketAnalyzer.MarketData.MarketTrendMetricTriggerResolver.UsesNormalizedMetric(metricTrend, offTrigger.Metric, this.PTMagicConfiguration.GeneralSettings.Application.Exchange))
                       {
-                        double metricValue;
-                        string metricError;
                         this._recentMarketSnapshots.TryGetValue(marketPair, out Market currentMarket);
-                        bool validMetric = Core.MarketAnalyzer.MarketData.MarketTrendMetricTriggerResolver.TryResolveSingleWithRelation(
-                          this.PTMagicConfiguration, metricTrend, offTrigger.Metric, marketPair,
-                          offTrigger.MarketTrendRelation, currentMarket?.Price ?? 0,
-                          smss?.TriggerSnapshot?.LastPrice ?? 0,
-                          out metricValue, out metricError, offTrigger.DeltaLookbackMinutes);
+                        var comparison = MarketTrendMetricTriggerResolver.Evaluate(PTMagicConfiguration, metricTrend,
+                          offTrigger, marketPair, currentMarket?.Price ?? 0, smss?.TriggerSnapshot?.LastPrice ?? 0);
+                        bool validMetric = comparison.Available;
+                        double metricValue = comparison.Value;
+                        string metricError = comparison.Error;
                         this.CaptureDecisionMetric(metricTrend, offTrigger.Metric, marketPair,
                           offTrigger.MarketTrendRelation, validMetric ? metricValue : (double?)null, metricError,
-                          "SMS OffTrigger", marketSetting.SettingName, "#" + offTriggerIndex, offTrigger.DeltaLookbackMinutes);
+                          "SMS OffTrigger", marketSetting.SettingName, "#" + offTriggerIndex, offTrigger.DeltaLookbackMinutes, comparison.Evidence);
                         if (!validMetric)
                         {
                           this._raidMetricWarnings.ReportUnavailable(
@@ -2282,13 +2296,26 @@ namespace Core.Main
                             "SMS OffTrigger", marketSetting.SettingName, marketPair,
                             offTrigger.MarketTrendRelation, "#" + offTriggerIndex, offTrigger.DeltaLookbackMinutes);
                         }
-                        bool? result = validMetric
-                          ? metricValue >= offTrigger.MinChange && metricValue < offTrigger.MaxChange
-                          : null;
+                        bool? result = validMetric ? comparison.Triggered : null;
+                        if (comparison.Evidence != null && LastRuntimeSummary != null)
+                        {
+                          var reading = new GlobalSettingTriggerSummary
+                          {
+                            Tag = offTrigger.Tag, MarketTrendName = metricTrend.Name,
+                            Metric = MarketTrendMetrics.Normalize(offTrigger.Metric),
+                            MarketTrendRelation = offTrigger.MarketTrendRelation,
+                            DeltaLookbackMinutes = comparison.Evidence.Reading.LookbackMinutes,
+                            MinChange = offTrigger.MinChange, MaxChange = offTrigger.MaxChange
+                          };
+                          comparison.Describe(reading);
+                          LastRuntimeSummary.OffTriggerReadings ??= new Dictionary<string, GlobalSettingTriggerSummary>();
+                          LastRuntimeSummary.OffTriggerReadings[Summary.OffTriggerKey(
+                            marketSetting.SettingName, marketPair, offTriggerIndex)] = reading;
+                        }
                         offTriggerResults.Add(result);
                         if (debugSmsDeltas)
                           LogSmsDelta("SMS OffTrigger", marketSetting.SettingName, marketPair, offTriggerIndex, metricTrend,
-                            offTrigger.Metric, offTrigger.MarketTrendRelation, offTrigger.DeltaLookbackMinutes, result, metricValue);
+                            offTrigger.Metric, offTrigger.MarketTrendRelation, offTrigger.DeltaLookbackMinutes, result, metricValue, comparison.Evidence);
                       }
                       else
                       {
@@ -2452,30 +2479,30 @@ namespace Core.Main
                     .Find(mt => mt.Name.Equals(trigger.MarketTrendName, StringComparison.OrdinalIgnoreCase));
                   if (Core.MarketAnalyzer.MarketData.MarketTrendMetricTriggerResolver.UsesNormalizedMetric(metricTrend, trigger.Metric, this.PTMagicConfiguration.GeneralSettings.Application.Exchange))
                   {
-                    double metricValue;
-                    string metricError;
                     this._recentMarketSnapshots.TryGetValue(marketPair, out Market currentMarket);
-                    bool validMetric = Core.MarketAnalyzer.MarketData.MarketTrendMetricTriggerResolver.TryResolveSingleWithRelation(
-                      this.PTMagicConfiguration, metricTrend, trigger.Metric, marketPair,
-                      trigger.MarketTrendRelation, currentMarket?.Price ?? 0, 0,
-                      out metricValue, out metricError, trigger.DeltaLookbackMinutes);
+                    var comparison = MarketTrendMetricTriggerResolver.Evaluate(PTMagicConfiguration, metricTrend,
+                      trigger, marketPair, currentMarket?.Price ?? 0);
+                    bool validMetric = comparison.Available;
+                    double metricValue = comparison.Value;
+                    string metricError = comparison.Error;
                     this.CaptureDecisionMetric(metricTrend, trigger.Metric, marketPair,
                       trigger.MarketTrendRelation, validMetric ? metricValue : (double?)null, metricError,
-                      "SMS activation", marketSetting.SettingName, "#" + (triggerIndex + 1), trigger.DeltaLookbackMinutes);
-                    bool metricTriggered = validMetric && metricValue >= trigger.MinChange && metricValue < trigger.MaxChange;
+                      "SMS activation", marketSetting.SettingName, "#" + (triggerIndex + 1), trigger.DeltaLookbackMinutes, comparison.Evidence);
+                    bool metricTriggered = comparison.Triggered;
                     triggerResults.Add(validMetric ? (bool?)metricTriggered : null);
                     triggerTagsResults[trigger.Tag] = validMetric ? (bool?)metricTriggered : null;
                     if (debugSmsDeltas)
                       LogSmsDelta("SMS activation", marketSetting.SettingName, marketPair, triggerIndex + 1, metricTrend,
-                        trigger.Metric, trigger.MarketTrendRelation, trigger.DeltaLookbackMinutes, validMetric ? metricTriggered : null, metricValue);
+                        trigger.Metric, trigger.MarketTrendRelation, trigger.DeltaLookbackMinutes, validMetric ? metricTriggered : null, metricValue, comparison.Evidence);
                     if (metricTriggered)
                     {
                       int? minutes = EffectiveDeltaLookback(metricTrend, trigger.MarketTrendRelation, trigger.DeltaLookbackMinutes);
                       relevantTriggers.Add(triggerIndex, metricValue);
-                      matchedSingleMarketTriggers.Add(marketSetting.SettingName + ": " + trigger.MarketTrendName +
-                        " [" + MarketTrendMetrics.Normalize(trigger.Metric) + "]" +
-                        DeltaLabel(minutes) + " - Value: " + FormatTriggerValue(metricValue, minutes) +
-                        MarketTrendMetricTriggerResolver.GetUnit(trigger.Metric));
+                      matchedSingleMarketTriggers.Add(marketSetting.SettingName + ": " +
+                        (comparison.Evidence?.ToString() ?? (trigger.MarketTrendName +
+                          " [" + MarketTrendMetrics.Normalize(trigger.Metric) + "]" +
+                          DeltaLabel(minutes) + " - Value: " + FormatTriggerValue(metricValue, minutes) +
+                          MarketTrendMetricTriggerResolver.GetUnit(trigger.Metric))));
                     }
                     else if (!validMetric)
                     {
@@ -3232,6 +3259,8 @@ namespace Core.Main
         summary.LastRuntimeSeconds = (int)Math.Max(0, Math.Ceiling((DateTime.UtcNow - this.LastRuntime).TotalSeconds));
         summary.Version = this.CurrentVersion?.ToString(3) ?? "";
         summary.SourceRevision = BuildIdentity.SourceRevision;
+        summary.OffTriggerReadings = null;
+        summary.HeldDefenseComparisons = null;
         summary.CurrentGlobalSetting = this.ActiveSetting;
         summary.DesiredGlobalSettingName = _desiredGlobalSettingName;
         summary.AppliedGlobalSettingName = _configurationDelivery.Confirmed.AppliedSettingName;
@@ -3254,14 +3283,15 @@ namespace Core.Main
     }
 
     private void CaptureDecisionMetric(MarketTrend trend, string metric, string symbol, string relation,
-      double? value, string reason, string scope, string settingName, string triggerId, int? deltaLookbackMinutes)
+      double? value, string reason, string scope, string settingName, string triggerId, int? deltaLookbackMinutes,
+      ComparisonEvidence evidence = null)
     {
       if (!this.PTMagicConfiguration.GeneralSettings.Application.DecisionHistoryEnabled) return;
       string name = MarketTrendMetrics.Normalize(metric);
       FeatureValueSnapshot feature;
       DateTimeOffset? previousSourceTime = null;
       double? currentMatchedValue = null, previousMatchedValue = null;
-      if (MarketTrendDeltaSelection.IsDelta(relation))
+      if (MarketTrendDeltaSelection.IsDeltaRelation(relation))
       {
         // Keep the exact comparison's timestamps and matched-volume evidence, even when unavailable.
         BinanceFuturesAnalyticsRuntime.TryGetDelta(trend?.Name, name, symbol,
@@ -3283,6 +3313,7 @@ namespace Core.Main
         Scope = scope, SettingName = settingName, TriggerId = triggerId,
         MarketTrend = trend?.Name, Metric = name, Market = symbol, Relation = relation,
         DeltaLookbackMinutes = EffectiveDeltaLookback(trend, relation, deltaLookbackMinutes),
+        Comparison = evidence,
         Value = value.HasValue && double.IsFinite(value.Value) ? value : null,
         Available = value.HasValue && double.IsFinite(value.Value), Reason = reason ?? "",
         SourceDataTimestampUtc = feature?.SourceDataTimestampUtc,

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
+using Core.ProfitTrailer;
 
 namespace Core.MarketAnalyzer.MarketData
 {
@@ -68,23 +69,27 @@ namespace Core.MarketAnalyzer.MarketData
         string message = Incompatibility(trend, interval);
         if (message == null) continue;
         bool Refers(string name) => String.Equals(name, trend.Name, StringComparison.OrdinalIgnoreCase);
+        bool UsesReading(IMetricTrigger trigger) => trigger != null && (Refers(trigger.MarketTrendName)
+          || Refers(trigger.MinChangeFrom?.MarketTrendName) || Refers(trigger.MaxChangeFrom?.MarketTrendName));
+        bool UsesFormula(Dictionary<string, object> pairs) => pairs?.Values.Any(value =>
+          PairsMetricFormula.Parse(value) is { } formula && Refers(formula.Reading.Trend)) == true;
         bool MetricTrigger(Trigger trigger) => trigger != null && trigger.AgeDaysLowerThan <= 0 &&
-          trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume && Refers(trigger.MarketTrendName);
+          trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume && UsesReading(trigger);
         bool MetricOffTrigger(OffTrigger trigger) => trigger != null && trigger.HoursSinceTriggered <= 0 &&
-          trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume && Refers(trigger.MarketTrendName);
+          trigger.Min24hVolume <= 0 && trigger.Max24hVolume >= Constants.Max24hVolume && UsesReading(trigger);
         issues.Add(new MarketTrendTimeframeIssue
         {
           TrendName = trend.Name,
           Message = message,
           GlobalSettings = (settings.GlobalSettings ?? new List<GlobalSetting>())
-            .Where(s => s != null && (s.Triggers ?? new List<Trigger>()).Any(t => t != null && Refers(t.MarketTrendName)))
+            .Where(s => s != null && (s.Triggers?.Any(UsesReading) == true || UsesFormula(s.PairsProperties)))
             .Select(s => s.SettingName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
           SingleMarketSettings = (settings.SingleMarketSettings ?? new List<SingleMarketSetting>())
-            .Where(s => s != null && ((s.Triggers ?? new List<Trigger>()).Any(MetricTrigger) ||
-              (s.OffTriggers ?? new List<OffTrigger>()).Any(MetricOffTrigger)))
+            .Where(s => s != null && (s.Triggers?.Any(MetricTrigger) == true ||
+              s.OffTriggers?.Any(MetricOffTrigger) == true || UsesFormula(s.PairsProperties)))
             .Select(s => s.SettingName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
           HeldDefenseLevels = (settings.HeldMarketDefense ?? new List<HeldMarketDefenseRule>())
-            .Where(s => s != null && (s.Triggers ?? new List<Trigger>()).Any(t => t != null && Refers(t.MarketTrendName)))
+            .Where(s => s != null && s.Triggers?.Any(UsesReading) == true)
             .Select(s => s.Level).Distinct().ToArray()
         });
       }

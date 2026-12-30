@@ -585,6 +585,7 @@ namespace Core.MarketAnalyzer.MarketData
       IEnumerable<MarketTrend> configuredTrends = systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.MarketTrends
         ?? Enumerable.Empty<MarketTrend>();
       BreadthExtremeHistory breadthHistory = null;
+      string scaledIdentity = null;
 
       foreach (MarketTrend marketTrend in configuredTrends)
       {
@@ -629,7 +630,7 @@ namespace Core.MarketAnalyzer.MarketData
         string[] assetSymbols = population.AssetSymbols.ToArray();
 
         var deltaGroups = MarketTrendDeltaSelection.GroupByLookback(
-          marketTrend, systemConfiguration.AnalyzerSettings);
+          marketTrend, systemConfiguration.AnalyzerSettings, out var scaled);
         if (breadthHistory == null && enabledMetrics.Any(BreadthExtremeHistory.Recorded))
         {
           var settings = systemConfiguration.AnalyzerSettings.MarketAnalyzer;
@@ -665,6 +666,19 @@ namespace Core.MarketAnalyzer.MarketData
             systemConfiguration.AnalyzerSettings?.MarketAnalyzer?.StoreDataMaxHours,
             systemConfiguration.GeneralSettings?.Application?.Exchange ?? "BinanceFutures",
             FundingDataServiceInstance);
+          if (scaled.Length != 0)
+          {
+            var settings = systemConfiguration.AnalyzerSettings.MarketAnalyzer;
+            scaledIdentity ??= System.Text.Json.JsonSerializer.Serialize(new
+            {
+              systemConfiguration.GeneralSettings.Application.Exchange, universe.MainMarket,
+              settings.ExcludeMainCurrency, settings.UseProfitTrailerEnabledPairs,
+              settings.UseProfitTrailerAllowedUnderlyingTypes, settings.IncludedUnderlyingTypes,
+              FilteredSymbols = settings.UseProfitTrailerEnabledPairs ? universe.Symbols : null
+            });
+            DerivedDeltaEngine.PrepareScaled(marketTrend, deltas[marketTrend.Name], scaled, baseInterval,
+              Path.Combine(Environment.CurrentDirectory, Constants.PTMagicPathData, "DeltaHistory"), scaledIdentity);
+          }
         }
 
         foreach (MarketTrendHistoryRequirement requirement in analysis.HistoryRequirements)

@@ -9,7 +9,7 @@ using Newtonsoft.Json;
 
 namespace Monitor.Pages
 {
-  [RequestFormLimits(ValueCountLimit = 32768)]
+  [RequestFormLimits(ValueCountLimit = 98304)]
   public class SettingsAnalyzerModel : _Internal.BasePageModelSecure
   {
     public string ValidationMessage = "";
@@ -39,6 +39,8 @@ namespace Monitor.Pages
 
         requestConfiguration.AnalyzerSettings.UseTemplate = updated.UseTemplate;
         requestConfiguration.AnalyzerSettings.MarketAnalyzer = updated.MarketAnalyzer;
+        requestConfiguration.AnalyzerSettings.HeldMarketDefenseProperty = updated.HeldMarketDefenseProperty;
+        requestConfiguration.AnalyzerSettings.HeldMarketDefense = updated.HeldMarketDefense;
         requestConfiguration.AnalyzerSettings.GlobalSettings = updated.GlobalSettings;
         requestConfiguration.AnalyzerSettings.SingleMarketSettings = updated.SingleMarketSettings;
         PTMagicConfiguration = requestConfiguration;

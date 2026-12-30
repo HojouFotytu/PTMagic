@@ -21,6 +21,8 @@ internal static partial class Program
   {
     try
     {
+      CheckDerivedPairsFormulas();
+      CheckMetricComparisons();
       Check("Candle clock aligns matching Futures schedules only", () =>
       {
         Require(CandleRaidSchedule.Aligned("BinanceFutures", 5, 5) &&

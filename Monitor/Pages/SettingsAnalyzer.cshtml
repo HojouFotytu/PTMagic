@@ -1,4 +1,5 @@
 ﻿@page
+@using Monitor.Configuration
 @model SettingsAnalyzerModel
 @{ ViewData["Title"] = "";
 }
@@ -235,6 +236,61 @@
     }
   </div>
 
+  <details class="card-box">
+    <summary class="header-title">Held-market defense (@(Model.PTMagicConfiguration.AnalyzerSettings.HeldMarketDefense?.Count ?? 0) levels)</summary>
+    <p class="mt-2">Use market-wide triggers to set the defense level on held markets. Each enabled level needs at least one trigger.</p>
+    <div class="form-group row">
+      <label for="HeldMarketDefenseProperty" class="col-md-4 col-form-label">Global PAIRS formula</label>
+      <div class="col-md-8">
+        <input id="HeldMarketDefenseProperty" name="AnalyzerSettings_HeldMarketDefenseProperty" class="form-control" placeholder="GLOBAL_AA_FORMULA" value="@Model.PTMagicConfiguration.AnalyzerSettings.HeldMarketDefenseProperty" />
+      </div>
+    </div>
+    @foreach (int level in new[] { 1, 2 })
+    {
+      var rule = Model.PTMagicConfiguration.AnalyzerSettings.HeldMarketDefense?.FirstOrDefault(r => r.Level == level);
+      string prefix = $"MarketAnalyzer_HeldMarketDefense_{level}|";
+      var triggers = AnalyzerSettingsEditor.TriggerRows(rule?.Triggers, Model.PTMagicConfiguration.AnalyzerSettings.MarketAnalyzer.MarketTrends, "HeldMarketDefense", level.ToString(), Model.Summary.MainMarket);
+      <div data-defense-level="@level">
+        <div class="form-group row">
+          <label class="col-md-4 col-form-label" for="DefenseLevel@(level)">Level @level</label>
+          <div class="col-md-8">
+            <select class="form-control" id="DefenseLevel@(level)" name="@(prefix)Enabled" data-defense-enabled>
+              <option value="false" selected="@(rule == null)">Off</option>
+              <option value="true" selected="@(rule != null)">On</option>
+            </select>
+          </div>
+        </div>
+        <fieldset hidden="@(rule == null)" disabled="@(rule == null)">
+          <input type="hidden" name="@(prefix)TriggersRendered" value="true" />
+          <div class="form-group row">
+            <label class="col-md-4 col-form-label" for="DefenseConnection@(level)">Trigger connection</label>
+            <div class="col-md-8">
+              <input id="DefenseConnection@(level)" class="form-control" name="@(prefix)TriggerConnection" value="@(rule?.TriggerConnection ?? "AND")" />
+            </div>
+          </div>
+          <script type="application/json">@Html.Raw(AnalyzerSettingsEditor.Json(triggers))</script>
+          <div data-defense-triggers></div>
+          <button type="button" class="btn btn-ptmagic mb-3" data-defense-add>Add level @level trigger</button>
+        </fieldset>
+      </div>
+    }
+  </details>
+
+  <details class="card-box">
+    <summary class="header-title">Delta, live bounds and PAIRS formulas</summary>
+    <p class="mt-2"><b>Delta</b> is the change over the lookback. Leave the lookback blank to use one trend period.
+      <b>DeltaScaled</b> divides that change by the median size of earlier changes. A blank reference uses 24 times the lookback.
+      <b>DeltaAcceleration</b> compares the latest change with the previous pace. Set the long window longer than the lookback.</p>
+    <p>Choose <b>Live</b> for a minimum or maximum to use a second reading times a multiplier. The units must match.
+      Automatic scope uses the coin for SMS when possible. Choose Market to force a market-wide reading.
+      Minimum includes equality. Maximum excludes it. A missing live reading makes the trigger unavailable.</p>
+    <p>In PAIRS, use a complete placeholder as the flat value of a <code>_FORMULA</code> property.
+      Examples include <code>{M30.MedianPriceTrend.Delta.15}</code>, <code>{M30.MedianPriceTrend.DeltaScaled.15.720}</code>
+      and <code>{M30.MedianPriceTrend.DeltaAcceleration.15.60}</code>. Specify the lookback in minutes.
+      The reference in DeltaScaled is optional. Use a separate formula such as <code>{M30.MedianPriceTrend.Delta.15.Available}</code>
+      to distinguish a genuine zero (flag 1) from unavailable data (flag 0).</p>
+  </details>
+
   <div id="MarketAnalyzer_GlobalSettings">
     @if (Model.PTMagicConfiguration.AnalyzerSettings.GlobalSettings.Count > 0) {
       @foreach (Core.Main.DataObjects.PTMagicData.GlobalSetting gs in Model.PTMagicConfiguration.AnalyzerSettings.GlobalSettings) {
@@ -338,6 +394,7 @@
     $(document).ready(function () {
       $('[data-toggle="tooltip"]').tooltip();
       $('.text-autocolor').autocolor(false);
+      initDefenseEditor(@Html.Raw(AnalyzerSettingsEditor.Json(AnalyzerSettingsEditor.RelationOptions("Absolute"))));
       $('.settings-markettrend').buildMarketTrendSettings();
       $('.settings-globalsetting').buildGlobalSettings();
       $('.settings-singlemarketsetting').buildSingleMarketSettings();

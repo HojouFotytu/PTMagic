@@ -104,6 +104,16 @@
           </tr>
         </tbody>
       </table>
+      @if (Model.Summary.HeldDefenseComparisons?.Count > 0) {
+        <details>
+          <summary>Held-market defense comparisons (@Model.Summary.HeldDefenseComparisons.Count)</summary>
+          <ul class="pl-3 mb-0 mt-2 text-break">
+            @foreach (string comparison in Model.Summary.HeldDefenseComparisons) {
+              <li>@comparison</li>
+            }
+          </ul>
+        </details>
+      }
     </div>
 
     <div class="card-box">

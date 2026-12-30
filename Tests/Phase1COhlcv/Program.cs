@@ -56,6 +56,9 @@ internal static partial class Program
       TestMarketTrendDeltaCoverageAndTime();
       TestDeltaLookbacks();
       TestDeltaPeriodsAndSources();
+      TestScaledHistory();
+      TestScaledPeriods();
+      TestDeltaAcceleration();
       TestHistoricalSnapshotIsolation();
       Console.WriteLine("Phase 1C OHLCV metric tests passed: " + _passed + ".");
       return 0;

@@ -12,6 +12,9 @@ namespace Core.MarketAnalyzer.MarketData
     public FeatureValueSnapshot Previous { get; init; }
     public FeatureValueSnapshot Delta { get; init; }
     internal bool UsesReturnClose { get; init; }
+    // Populated once, before the raid snapshot is published, and only on
+    // observations actually requested as DeltaScaled.
+    internal Dictionary<int, (double? Usual, string Error)> Scales { get; set; }
     public DateTimeOffset? PreviousSourceDataTimestampUtc =>
       UsesReturnClose ? Previous?.ReturnCloseUtc : Previous?.SourceDataTimestampUtc;
   }

@@ -79,6 +79,29 @@ internal static class Program
         var restored = Read(path).Single();
         Require(JsonConvert.SerializeObject(restored.MetricInputs) == JsonConvert.SerializeObject(raid.MetricInputs));
       });
+      Run("scaled values preserve distinct reference windows and resolved bounds", directory =>
+      {
+        var raid = Record("scaled");
+        var scale = new ReadingEvidence("M30", "MedianPriceTrend", "DeltaScaled", null,
+          15, 360, null, 0.3, 0.12, 2.5, "x");
+        var bound = new BoundEvidence(scale, 0.5, 1.25);
+        var comparisons = new[]
+        {
+          new ComparisonEvidence(scale, bound, null),
+          new ComparisonEvidence(scale with { ReferenceMinutes = 720 }, bound, null),
+          new ComparisonEvidence(scale, bound with { Multiplier = -1, Threshold = -2.5 }, null),
+          new ComparisonEvidence(scale, bound, null)
+        };
+        raid.MetricInputs = comparisons.Select((evidence, index) => new DecisionMetricInput
+        {
+          Scope = "GlobalSetting", SettingName = "Monitor", TriggerId = "#" + index,
+          MarketTrend = scale.Trend, Metric = scale.Metric, Relation = scale.Relation,
+          DeltaLookbackMinutes = 15, Value = scale.Value, Available = true, Comparison = evidence
+        }).ToArray();
+        string path = new DecisionHistoryWriter(directory).Append(raid, 30);
+        Require(JObject.Parse(ReadRaw(path))["Observations"]!.Count() == 3);
+        Require(Read(path).Single().MetricInputs.Select(i => i.Comparison).SequenceEqual(comparisons));
+      });
       Run("atomic compressed raids are independently readable with exact UTC filenames", directory =>
       {
         var writer = new DecisionHistoryWriter(directory);
@@ -330,11 +353,11 @@ internal static class Program
         {
           var trend = new MarketTrend { Name = "M30", TrendMinutes = 30 };
           Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", null, "Delta",
-            null, "Missing history", "GlobalSetting", "Global", "#1", null);
+            null, "Missing history", "GlobalSetting", "Global", "#1", null, null);
           Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "Delta",
-            null, "Missing history", "SMS activation", "SMS", "#1", 15);
+            null, "Missing history", "SMS activation", "SMS", "#1", 15, null);
           Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "Delta",
-            null, "Missing history", "SMS OffTrigger", "SMS", "#1", 60);
+            null, "Missing history", "SMS OffTrigger", "SMS", "#1", 60, null);
           Invoke(magic, "RecordDecisionHistory", "");
           var inputs = Read(Directory.GetFiles(Path.Combine(directory, "_data", "DecisionHistory"), "*.jsonl.gz").Single())
             .Single().MetricInputs.ToDictionary(input => input.Scope);
@@ -350,8 +373,8 @@ internal static class Program
         WithRaid(directory, magic =>
         {
           var trend = new MarketTrend { Name = "SameTrend" };
-          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", 1.5, "", "SMS OffTrigger", "First", "#1", null);
-          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", -2.5, "", "SMS OffTrigger", "Second", "#1", null);
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", 1.5, "", "SMS OffTrigger", "First", "#1", null, null);
+          Invoke(magic, "CaptureDecisionMetric", trend, "PriceTrend", "BTCUSDT", "RelativeTrigger", -2.5, "", "SMS OffTrigger", "Second", "#1", null, null);
           Invoke(magic, "RecordDecisionHistory", "");
           var record = Read(Directory.GetFiles(Path.Combine(directory, "_data", "DecisionHistory"), "*.jsonl.gz").Single()).Single();
           Require(record.MetricInputs.Length == 2 && record.MetricInputs.All(input => input.DeltaLookbackMinutes == null));

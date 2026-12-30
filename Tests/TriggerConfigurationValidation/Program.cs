@@ -3,7 +3,7 @@ using Core.Main;
 using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
 
-internal static class Program
+internal static partial class Program
 {
   private static int _passed;
 
@@ -15,6 +15,7 @@ internal static class Program
       Valid("SMS Delta relation uses an existing metric", settings => settings.SingleMarketSettings[0].Triggers[0].MarketTrendRelation = "Delta");
       Valid("SMS OffTrigger Delta uses an existing metric", settings => settings.SingleMarketSettings[0].OffTriggers[0].MarketTrendRelation = "Delta");
       DeltaLookbackTests();
+      DerivedDeltaTests();
       Valid("simple AND permits omitted tags", settings => { settings.GlobalSettings[0].Triggers[0].Tag = ""; settings.GlobalSettings[0].TriggerConnection = "AND"; });
       Valid("simple OR is case insensitive and trims whitespace", settings => { settings.SingleMarketSettings[0].TriggerConnection = " or "; settings.SingleMarketSettings[0].OffTriggerConnection = " and "; });
       Valid("trend references are case insensitive", settings => settings.GlobalSettings[0].Triggers[0].MarketTrendName = "SHAREDTREND");

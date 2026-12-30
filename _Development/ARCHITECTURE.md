@@ -42,6 +42,69 @@ At a 10:30 close, PTMagic compares the 10:00–10:30 reading with 09:45–10:15.
 - Check any `StoreDataMaxHours` warning when extending a comparison. PTMagic checks candle retention against the longest comparison for each metric and requests enough funding history for all active comparisons. The live candle limit still controls indicator seeds.
 - The Monitor shows the length alongside the change. The Global Settings Log uses the readings saved at selection. The raid log includes matched Global triggers, with individual SMS evaluations at debug level. Decision history records the effective length and source timestamps.
 
+## Scaled changes, acceleration and live bounds
+
+Upgrade Core and Monitor together on both instances before enabling these fields. An older Core can ignore a live bound or treat a new relation as the present reading. Replays of rules that use these features need a replay tool that implements the same timing, history and scope.
+
+Global triggers, SMS activation, SMS OffTriggers and held-market defense use the same comparison engine. Enable the referenced metrics on their Exchange trends. A trigger can omit `DeltaLookbackMinutes` to use the trend duration. A PAIRS reference always specifies the length.
+
+### DeltaScaled
+
+```json
+{
+  "Tag": "M30DropLarge",
+  "MarketTrendName": "M30",
+  "Metric": "MedianPriceTrend",
+  "MarketTrendRelation": "DeltaScaled",
+  "DeltaLookbackMinutes": 15,
+  "DeltaReferenceMinutes": 360,
+  "MaxChange": -2
+}
+```
+
+PTMagic divides the signed change by the median absolute change of the same metric over the same lookback. A change of +0.30 against a usual size of 0.12 gives +2.5x. The optional reference period defaults to 24 times the lookback. For this example the reference contains 15-minute changes ending in the six hours **before** the current move began. A change ending at the start of the move is excluded.
+
+- Each source close contributes once. A rolling reading on 5-minute candles requires at least 65 of the 72 earlier changes in this example. A completed-period metric counts only new periods. Settled funding uses observed settlement spacing.
+- History warms up from valid changes recorded during raids. PTMagic saves only requested scales under `_data/DeltaHistory`. Multiple reference lengths share a series. Restarts reuse compatible history, while a changed metric definition or population policy starts a new history. Each coin has its own series.
+- Less than 90% coverage, a zero median, a stale or repeated observation, or an unreadable history makes the result unavailable. The current Delta still comes from the normal candle or funding calculation.
+
+### DeltaAcceleration
+
+```json
+{
+  "Tag": "BreadthLosingPace",
+  "MarketTrendName": "M30",
+  "Metric": "Breadth",
+  "MarketTrendRelation": "DeltaAcceleration",
+  "DeltaLookbackMinutes": 15,
+  "DeltaLongLookbackMinutes": 60,
+  "MaxChange": 0
+}
+```
+
+For short length S and longer length L, acceleration is `Delta(S) − (Delta(L) − Delta(S)) × S / (L − S)`. Breadth moving from 40 to 58 to 61 gives 3 − 18 × 15 / 45 = −3 percentage points per 15 minutes. This measures the change in pace. The sign alone cannot tell whether breadth is rising or falling.
+
+The longer length must exceed the short one. Three distinct observations are required. Volume distribution comparisons also need matching asset sets. Choose whole source intervals for rolling readings and whole trend periods for completed-period readings such as ATR and taker flow in derived relations, change placeholders and live comparisons. Recorded event metrics such as `BreadthAcceleration` and age metrics still allow only their current values.
+
+### Live bounds
+
+```json
+{
+  "Tag": "RiseAgainstATR",
+  "MarketTrendName": "M15",
+  "Metric": "PriceTrend",
+  "MarketTrendRelation": "Delta",
+  "DeltaLookbackMinutes": 15,
+  "MinChangeFrom": { "MarketTrendName": "M15", "Metric": "ATRP", "Multiplier": 0.5 }
+}
+```
+
+In this SMS example the coin's change must be at least half its ATR percentage. Each side accepts a number or a reading. The minimum is inclusive and the maximum exclusive. The bound defaults to `Absolute` and a multiplier of 1. It can also use any Delta relation with its own length fields and a finite positive, zero or negative multiplier.
+
+An SMS uses the coin for asset metrics and the market for market-only metrics. For a metric available in both scopes, add `"Scope": "Market"` to the bound to compare with the market. Global and held rules use market readings only. The two trends can differ but must share a raid cutoff and compatible units. A missing reading makes that trigger unavailable. The remaining votes can still decide the expression.
+
+Analyzer Settings checks relation names, enabled metrics, scopes, lengths and units. Status & Summary, active SMS details, debug logs and decision history retain comparison details including effective lengths, plain and usual changes, results and resolved live bounds. The analyzer calculates each requested trend and lookback once per raid, including requests used only by bounds or formulas.
+
 ## Settled funding lookback
 
 On Binance Futures, open **Analyzer Settings → Market Trends** and set **Funding Lookback (minutes)**. Leave it blank or omit `FundingLookbackMinutes` to use `TrendMinutes`. Enter positive whole minutes. Only the trend duration needs to align with the candle interval. Enabling the field alone makes no funding requests.
@@ -105,6 +168,18 @@ For a reading of 0.35655256%, the first formula receives `0.35655256` and the op
 - Missing, invalid, stale and nonfinite observations give `0` for both the value and its optional `.Available` flag. A valid zero gives `0` and `1`. Negative readings keep their sign. The median ATR entry reference requires a positive MedianATRP. Guard the PT condition with the flag whenever zero could otherwise qualify.
 - Trend and metric names are case-insensitive. Core and Monitor validate scope and enabled metrics. Use one whole reference per PAIRS formula. Expressions containing references, offset targets, DCA, INDICATORS and the active held-defense formula are unsupported.
 - Core uses each instance's own analysis and resolves values on every completed raid before comparing the payload with the last acknowledgement. A changed number can trigger delivery under the same Global. An unchanged payload follows normal delivery rules. A stalled raid or failed transfer can leave earlier numbers in PT. Check delivery status separately from metric availability.
+
+A change reference schedules its own calculation, even without a matching trigger. For example, these PAIRS values use the same readings as triggers in that raid.
+
+| Entire formula value | Number sent |
+|---|---|
+| `{M30.MedianPriceTrend.Delta.15}` | Signed 15-minute change |
+| `{M30.MedianPriceTrend.DeltaScaled.15}` | Multiple of the usual change over the default reference |
+| `{M30.MedianPriceTrend.DeltaScaled.15.720}` | Multiple using a 720-minute reference |
+| `{M30.MedianPriceTrend.DeltaAcceleration.15.60}` | 15-minute change less the pace of the preceding 45 minutes |
+| `{M30.MedianPriceTrend.DeltaAcceleration.15.60.Available}` | 1 for a valid result, including zero, and 0 for unavailable |
+
+Append `.Available` inside the braces for any of these forms. Use separate formula letters for the number and flag. A change in MedianATRP can be negative or zero even though a current MedianATRP reference must be positive.
 
 Upgrade Core and Monitor before adding references. Older builds cannot substitute these values.
 

@@ -81,25 +81,33 @@ namespace Monitor.Pages
 
       // A single absolute snapshot can correspond to several independent
       // comparisons. Only the activation details contain their actual results.
-      var deltas = triggerDetails.Where(trigger => MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation)).ToList();
-      var deltaKeys = new HashSet<string>(deltas.Select(trigger => MetricKey(trigger.MarketTrendName, trigger.Metric)));
-      foreach (var group in deltas.GroupBy(trigger => (MetricKey(trigger.MarketTrendName, trigger.Metric), trigger.DeltaLookbackMinutes)))
+      bool IsComparison(GlobalSettingTriggerSummary trigger) =>
+        MarketTrendDeltaSelection.IsDeltaRelation(trigger.MarketTrendRelation)
+        || !String.IsNullOrWhiteSpace(trigger.ComparisonDetail);
+
+      var comparisons = triggerDetails.Where(IsComparison).ToList();
+      var comparisonKeys = new HashSet<string>(comparisons.Select(trigger => MetricKey(trigger.MarketTrendName, trigger.Metric)));
+      foreach (var group in comparisons.GroupBy(trigger => (MetricKey(trigger.MarketTrendName, trigger.Metric),
+        trigger.MarketTrendRelation?.ToUpperInvariant(), trigger.DeltaLookbackMinutes, trigger.DeltaReferenceMinutes,
+        trigger.DeltaLongLookbackMinutes, trigger.ComparisonDetail)))
       {
         var detail = group.First();
         entries.Add(new GlobalSettingLogMetricEntry
         {
           Text = SystemHelper.SplitCamelCase(detail.MarketTrendName) + " / " +
             SystemHelper.SplitCamelCase(MarketTrendMetrics.Normalize(detail.Metric)) + " " +
-            AnalyticsDisplay.DeltaLabel(detail.DeltaLookbackMinutes) + ": " + AnalyticsDisplay.DeltaValue(detail.Metric, detail.Value),
+            AnalyticsDisplay.ReadingLabel(detail.MarketTrendRelation, detail.DeltaLookbackMinutes,
+              detail.DeltaReferenceMinutes, detail.DeltaLongLookbackMinutes) + ": " +
+            AnalyticsDisplay.DeltaValue(detail.Metric, detail.Value, detail.MarketTrendRelation),
           TriggerConditionTrue = group.Any(trigger => String.Equals(trigger.Result, "TRUE", StringComparison.OrdinalIgnoreCase)),
           IsUnavailable = !detail.Value.HasValue,
-          Tooltip = detail.UnavailableReason
+          Tooltip = AnalyticsDisplay.ReadingTooltip(detail)
         });
       }
-      triggerDetails.RemoveAll(trigger => MarketTrendDeltaSelection.IsDelta(trigger.MarketTrendRelation));
-      // For a mixed absolute/Delta metric use its individual non-Delta trigger
-      // details below, avoiding the snapshot's combined highlight.
-      metricSnapshots.RemoveAll(metric => deltaKeys.Contains(MetricKey(metric.MarketTrendName, metric.Metric)));
+      triggerDetails.RemoveAll(IsComparison);
+      // For mixed metrics use individual trigger details below instead of the
+      // snapshot's combined highlight.
+      metricSnapshots.RemoveAll(metric => comparisonKeys.Contains(MetricKey(metric.MarketTrendName, metric.Metric)));
 
       bool hasExplicitMetricReferences = triggerDetails.Any(IsExplicitMetricTrigger)
         || metricSnapshots.Any(metric => metric.UsedInTriggerSet && !IsPriceTrend(metric.Metric));
@@ -177,7 +185,7 @@ namespace Monitor.Pages
       // A legacy trend is included in metric mode only when that same activation
       // contains a legacy (implicit PriceTrend) trigger for it.
       IEnumerable<string> legacyTrendNames;
-      if (triggerDetails.Count == 0 && deltas.Count == 0 && !hasExplicitMetricReferences)
+      if (triggerDetails.Count == 0 && comparisons.Count == 0 && !hasExplicitMetricReferences)
       {
         // Pre-metric history has no trigger details; MarketTrendChanges was
         // already scoped to the activated setting by the legacy writer.

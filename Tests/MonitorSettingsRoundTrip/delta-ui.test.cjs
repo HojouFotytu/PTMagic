@@ -28,15 +28,53 @@ test('existing and new Global, SMS and OffTrigger metric rows have independent o
   }
 });
 
-test('changing relation enables the lookback on its own row only for Delta', () => {
-  for (const value of ['Delta', 'delta', 'Absolute', 'Relative', 'RelativeTrigger']) {
+test('changing relation enables only its own short, long and reference windows', () => {
+  for (const [value, enabled] of [
+    ['Delta', ['lookback']], ['delta', ['lookback']], ['DeltaScaled', ['lookback', 'reference']],
+    ['deltaacceleration', ['lookback', 'long']], ['Absolute', []], ['Relative', []], ['RelativeTrigger', []]
+  ]) {
+    const windows = ['lookback', 'reference', 'long'].map(window => ({
+      dataset: { window },
+      find(selector) { assert.equal(selector, 'input'); return this; },
+      prop(name, flag) { this[name] = flag; }
+    }));
     const row = {
       value,
-      closest(selector) { assert.equal(selector, '.analyzer-editor-row'); return this; },
-      find(selector) { assert.equal(selector, '[data-delta-lookback]'); return this; },
-      prop(name, flag) { this[name] = flag; }
+      closest(selector) { assert.equal(selector, '[data-reading]'); return this; },
+      find(selector) { assert.equal(selector, '[data-window]'); return this; },
+      each(fn) { windows.forEach(control => fn.call(control)); }
     };
     document['[data-analyzer-relation]'].call(row);
-    assert.equal(row.disabled, !['Delta', 'delta'].includes(value));
+    for (const control of windows) {
+      assert.equal(control.disabled, !enabled.includes(control.dataset.window));
+      assert.equal(control.hidden, control.disabled);
+    }
   }
+});
+
+test('live bounds retain their own windows, multiplier and scope without submitting a fixed threshold', () => {
+  const html = editor.AnalyzerTriggerTemplate({
+    settingType: 'SingleMarketSetting', settingName: 'Test', triggerPrefix: 'Off', rowId: 'i2',
+    relation: 'DeltaAcceleration', deltaLookbackMinutes: '15', deltaLongLookbackMinutes: '60',
+    minChangeFrom: { metric: 'PriceTrend', relation: 'DeltaAcceleration', deltaLookbackMinutes: '30',
+      deltaLongLookbackMinutes: '120', scope: 'Market', multiplier: '-0.5' },
+    maxChange: '0'
+  });
+  const prefix = 'MarketAnalyzer_SingleMarketSetting_Test|OffTrigger_i2|';
+  for (const [field, value] of Object.entries({
+    DeltaLookbackMinutes: '15', DeltaLongLookbackMinutes: '60', MaxChange: '0',
+    'MinChangeFrom.DeltaLookbackMinutes': '30', 'MinChangeFrom.DeltaLongLookbackMinutes': '120',
+    'MinChangeFrom.Metric': 'PriceTrend', 'MinChangeFrom.Multiplier': '-0.5'
+  })) assert.ok(html.includes('name="' + prefix + field + '" value="' + value + '"'));
+  assert.match(html, /MinChange" value=""[^>]* disabled/);
+  assert.doesNotMatch(html, /MaxChangeFrom\./);
+  assert.match(html, /value="Market" selected/);
+  assert.match(html, /value="DeltaAcceleration" selected/);
+  const defense = editor.AnalyzerTriggerTemplate({
+    settingType: 'HeldMarketDefense', settingName: '2', rowId: 'i1',
+    relation: 'DeltaScaled', deltaLookbackMinutes: '30', deltaReferenceMinutes: '720'
+  });
+  assert.match(defense, /HeldMarketDefense_2\|Trigger_i1\|DeltaReferenceMinutes" value="720"/);
+  assert.doesNotMatch(defense, /DeltaReferenceMinutes[^>]* disabled/);
+  assert.match(defense, /DeltaLongLookbackMinutes[^>]* disabled/);
 });
