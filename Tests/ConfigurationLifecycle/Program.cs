@@ -63,11 +63,20 @@ internal static partial class Program
         Require(reader.ReadToEnd() == first && File.ReadAllText(path) == second);
         Require(File.GetLastWriteTimeUtc(path) > initial);
       });
+      Check("delivery summary reports the running Core build alongside its version and source revision", () =>
+      {
+        using var fixture = new Fixture();
+        fixture.Bot.CurrentVersion = typeof(BuildIdentity).Assembly.GetName().Version;
+        Call(fixture.Bot, "UpdateDeliverySummary");
+        var summary = fixture.Bot.LastRuntimeSummary;
+        Require(summary.Version == fixture.Bot.CurrentVersion.ToString(3));
+        Require(summary.BuildNumber == BuildIdentity.CommitBuildNumber && summary.SourceRevision == BuildIdentity.SourceRevision);
+      });
       Check("failed raid publication retains switch metrics and updates the current delivery state", () =>
       {
         using var fixture = new Fixture();
         string directory = Path.Combine(fixture.Root, Constants.PTMagicPathData);
-        var previous = new Summary { MainMarket = "USDT", LastRuntime = fixture.Bot.LastRuntime.AddMinutes(-5) };
+        var previous = new Summary { MainMarket = "USDT", LastRuntime = fixture.Bot.LastRuntime.AddMinutes(-5), BuildNumber = "stale" };
         previous.GlobalSettingSummary.Add(new GlobalSettingSummary
         {
           SettingName = "Risk", SwitchDateTime = previous.LastRuntime,
@@ -77,6 +86,7 @@ internal static partial class Program
         Call(fixture.Bot, "PersistFailedRaidSummary");
         var saved = JsonConvert.DeserializeObject<Summary>(File.ReadAllText(Path.Combine(directory, "LastRuntimeSummary.json")));
         Require(saved.LastRuntime == fixture.Bot.LastRuntime && saved.ConfigurationDeliveryStatus == "Deferred");
+        Require(saved.BuildNumber == BuildIdentity.CommitBuildNumber && saved.SourceRevision == BuildIdentity.SourceRevision);
         Require(saved.MainMarket == "USDT" && saved.GlobalSettingSummary.Single().MarketMetricSnapshots.Single().Value == 41.25);
       });
       Check("a failed runtime summary replacement cleans up the staging file", () =>

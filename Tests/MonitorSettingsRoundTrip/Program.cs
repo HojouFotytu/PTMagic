@@ -19,6 +19,7 @@ internal static partial class Program
   {
     try
     {
+      Check("Version tooltip separates Core and Monitor builds across upgrades and legacy raids", RuntimeSummaryTests.BuildTooltip);
       Check("Monitor shares the latest valid raid across requests and survives partial writes", RuntimeSummaryTests.CacheAndRecovery);
       Check("Only Status requests load switch metrics and never retain edits to them", RuntimeSummaryTests.LogIsolation);
       Check("Reading the current raid streams past a large switch log", RuntimeSummaryTests.Streaming);

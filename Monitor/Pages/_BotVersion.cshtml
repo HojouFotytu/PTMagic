@@ -1,0 +1,19 @@
+@model Monitor._Internal.BasePageModel
+@{
+  var builds = new Monitor._Internal.BuildStatus(Model.Summary);
+}
+<span class="logo-version" data-toggle="tooltip" data-placement="bottom" title="@builds.Tooltip"
+      data-template="<div class='tooltip' role='tooltip'><div class='tooltip-arrow'></div><div class='tooltip-inner tooltip-build text-left'></div></div>">
+  v<span>@Model.CurrentBotVersion</span>
+  @if (builds.Mismatch) {
+    <i class="fa fa-exclamation-triangle text-warning" aria-label="Core and Monitor differ"></i>
+  } else if (!builds.BothKnown) {
+    <i class="fa fa-info-circle text-muted" aria-label="Build information incomplete"></i>
+  } else if (String.IsNullOrWhiteSpace(Model.CurrentBotVersion) || String.IsNullOrWhiteSpace(Model.LatestVersion)) {
+    <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Version information is unavailable until PTMagic reports its version."></i>
+  } else if (!Core.Helper.SystemHelper.IsRecentVersion(Model.CurrentBotVersion, Model.LatestVersion)) {
+    <a href="https://github.com/PTMagicians/PTMagic/releases" target="_blank"><i class="fa fa-exclamation-triangle text-warning" data-toggle="tooltip" data-placement="top" title="Your PT Magic is out of date. Click here to get to the latest release."></i></a>
+  } else {
+    <i class="fa fa-check text-success" data-toggle="tooltip" data-placement="top" title="Your PT Magic is up to date."></i>
+  }
+</span>

@@ -25,7 +25,6 @@ namespace Monitor._Internal
         public LogHelper Log = null;
         public string LatestVersion = "";
         public string CurrentBotVersion = "";
-        public string CurrentBotBuild = "";
         public string NotifyHeadline = "";
         public string NotifyMessage = "";
         public string NotifyType = "";
@@ -190,13 +189,6 @@ namespace Monitor._Internal
                 }
             }
             catch { }
-
-            // PTMagic's build number is the stamped Git commit timestamp,
-            // not the final component of PTMagic.dll's ProductVersion.
-            // Match the value PTMagic logs in its RAID SUMMARY.
-            CurrentBotBuild = BuildIdentity.CommitBuildNumber;
-            if (String.Equals(CurrentBotBuild, "unknown", StringComparison.OrdinalIgnoreCase))
-                CurrentBotBuild = "";
 
             // Prefer the running bot's reported version. Before its first raid,
             // fall back to the executable's assembly/file version.

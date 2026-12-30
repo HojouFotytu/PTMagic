@@ -320,6 +320,12 @@ a:active {
   white-space: nowrap;
 }
 
+.tooltip-build {
+  max-width: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Compact global-setting ticker tooltip: preserve full setting names on one line. */
 .tooltip-global-setting {
   max-width: none;

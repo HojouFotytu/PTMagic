@@ -415,6 +415,7 @@ namespace Core.Main.DataObjects.PTMagicData
   public class Summary
   {
     public string Version { get; set; } = "";
+    public string BuildNumber { get; set; } = "";
     public string DesiredGlobalSettingName { get; set; } = "";
     public string AppliedGlobalSettingName { get; set; } = "";
     public string ConfigurationDeliveryStatus { get; set; } = "";

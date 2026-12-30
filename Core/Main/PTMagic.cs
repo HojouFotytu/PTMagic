@@ -1076,9 +1076,8 @@ namespace Core.Main
               this.LastRuntimeSummary = new Summary();
               this._raidMetricWarnings.Reset();
               this.LastRuntimeSummary.LastRuntime = this.LastRuntime;
-              this.LastRuntimeSummary.Version = this.CurrentVersion.ToString(3);
-              this.LastRuntimeSummary.SourceRevision = BuildIdentity.SourceRevision;
-              this.Log.DoLogInfo("Source revision: " + BuildIdentity.SourceRevision);
+              SetRuntimeIdentity(this.LastRuntimeSummary);
+              this.Log.DoLogInfo("Source revision: " + this.LastRuntimeSummary.SourceRevision);
 
               // The native global SOM command changes no preset or property.
               // Protect new and DCA buys before compilation/network bootstrap.
@@ -1226,7 +1225,7 @@ namespace Core.Main
                 raidSummaryTitle.PadLeft((raidSummaryInnerWidth + raidSummaryTitle.Length) / 2, '*')
                   .PadRight(raidSummaryInnerWidth, '*') + "#");
               this.Log.DoLogInfo("+ PT Magic Version: " + this.LastRuntimeSummary.Version +
-                " (Build " + BuildIdentity.CommitBuildNumber + ")");
+                " (Build " + this.LastRuntimeSummary.BuildNumber + ")");
               if (!SystemHelper.IsRecentVersion(this.LastRuntimeSummary.Version, this.LatestVersion))
               {
                 this.Log.DoLogWarn("+ Your version is out of date! The most recent version is " + this.LatestVersion);
@@ -3226,6 +3225,13 @@ namespace Core.Main
       this.UpdateDeliverySummary();
     }
 
+    private void SetRuntimeIdentity(Summary summary)
+    {
+      summary.Version = this.CurrentVersion?.ToString(3) ?? "";
+      summary.BuildNumber = BuildIdentity.CommitBuildNumber;
+      summary.SourceRevision = BuildIdentity.SourceRevision;
+    }
+
     private void UpdateDeliverySummary()
     {
       if (this.LastRuntimeSummary == null) return;
@@ -3241,7 +3247,7 @@ namespace Core.Main
       this.LastRuntimeSummary.StartupSellOnlyModeNoticeVisible = this.ShouldShowStartupSomNotice();
       this.LastRuntimeSummary.StartupSellOnlyModeStatus = _startupGuardStatus;
       this.LastRuntimeSummary.AnalysisAsOfUtc = _raidAnalysisBuilt ? BinanceFuturesAnalyticsRuntime.CurrentRaidAsOfUtc : null;
-      this.LastRuntimeSummary.SourceRevision = BuildIdentity.SourceRevision;
+      SetRuntimeIdentity(this.LastRuntimeSummary);
       this.LastRuntimeSummary.CurrentGlobalSetting ??= this.ActiveSetting;
     }
 
@@ -3257,8 +3263,7 @@ namespace Core.Main
           ? JsonConvert.DeserializeObject<Summary>(File.ReadAllText(path)) ?? new Summary() : new Summary();
         summary.LastRuntime = this.LastRuntime;
         summary.LastRuntimeSeconds = (int)Math.Max(0, Math.Ceiling((DateTime.UtcNow - this.LastRuntime).TotalSeconds));
-        summary.Version = this.CurrentVersion?.ToString(3) ?? "";
-        summary.SourceRevision = BuildIdentity.SourceRevision;
+        SetRuntimeIdentity(summary);
         summary.OffTriggerReadings = null;
         summary.HeldDefenseComparisons = null;
         summary.CurrentGlobalSetting = this.ActiveSetting;

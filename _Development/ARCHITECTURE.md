@@ -11,7 +11,9 @@
 
 ## Monitor runtime summary
 
-[Core](../Core/Helper/RuntimeSummaryFile.cs) writes each successful or failed raid summary to a file in the same directory and atomically replaces `_data/LastRuntimeSummary.json`. The JSON format and retention rules are unchanged. Readers may finish reading an earlier version while Core publishes the next one.
+[Core](../Core/Helper/RuntimeSummaryFile.cs) writes each successful or failed raid summary to a file in the same directory and atomically replaces `_data/LastRuntimeSummary.json`. Readers may finish reading an earlier version while Core publishes the next one.
+
+Each raid records `Version`, `BuildNumber` and `SourceRevision` from the running Core, including when a failed raid retains earlier market data. The [Monitor version tooltip](../Monitor/Pages/_BotVersion.cshtml) pairs the reported Core build with the commit timestamp from Monitor’s own loaded assembly. A different build or source revision raises a warning. Older summaries without `BuildNumber` leave the Core build unavailable. The ticker refreshes this information with the same snapshot as the other widgets.
 
 [Monitor](../Monitor/_Internal/RuntimeSummaryReader.cs) checks the path, last write time and byte length before opening the file. Each new version is read as a stream. The shared snapshot skips `GlobalSettingSummary` and keeps the latest valid raid for the dashboard, ticker and live chart. Requests share the market and strategy collections as read-only data. Page-specific defaults belong on the request copy. Before the first complete raid, dependent pages keep the existing waiting notice and independent pages remain available.
 

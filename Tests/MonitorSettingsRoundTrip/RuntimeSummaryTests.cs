@@ -8,6 +8,47 @@ internal static class RuntimeSummaryTests
 {
   private static readonly DateTime RaidTime = new(2026, 12, 29, 8, 0, 0, DateTimeKind.Utc);
 
+  internal static void BuildTooltip()
+  {
+    WithDirectory((root, directory) =>
+    {
+      var reader = new RuntimeSummaryReader();
+      string monitor = BuildIdentity.CommitBuildNumber;
+      const string older = "010120200000";
+      const string otherRevision = "1111111111111111111111111111111111111111";
+      var missing = new BuildStatus(reader.GetCurrent(root));
+      Require(!missing.BothKnown && !missing.Mismatch);
+      Require(missing.Tooltip == $"Core build unavailable\nMonitor build {monitor}");
+
+      // Pre-upgrade summaries have a revision but no build number.
+      RuntimeSummaryFile.Publish(directory, JsonConvert.SerializeObject(new { LastRuntime = RaidTime, SourceRevision = otherRevision }));
+      var legacy = new BuildStatus(reader.GetCurrent(root));
+      Require(legacy.Mismatch && !legacy.BothKnown && legacy.Tooltip.Contains("Source revisions differ."));
+      Require(legacy.Tooltip.StartsWith("Core build unavailable"));
+      foreach (string value in new[] { null, "", "unknown", " ", "123", "bad123456789" })
+      {
+        var invalid = new BuildStatus(new Summary { BuildNumber = value, SourceRevision = "unknown" });
+        Require(!invalid.Mismatch && !invalid.BothKnown && invalid.Tooltip == missing.Tooltip);
+      }
+
+      var raid = Example();
+      raid.BuildNumber = older;
+      RuntimeSummaryFile.Publish(directory, JsonConvert.SerializeObject(raid));
+      var mismatch = new BuildStatus(reader.GetCurrent(root));
+      Require(mismatch.BothKnown && mismatch.Mismatch);
+      Require(mismatch.Tooltip == $"Core build {older}\nMonitor build {monitor}\nBuilds differ.");
+      Require(new BuildStatus(reader.ReadForStatus(root)).Tooltip == mismatch.Tooltip);
+
+      raid.BuildNumber = monitor;
+      raid.SourceRevision = BuildIdentity.SourceRevision;
+      RuntimeSummaryFile.Publish(directory, JsonConvert.SerializeObject(raid));
+      var match = new BuildStatus(reader.GetCurrent(root));
+      Require(match.BothKnown && !match.Mismatch && match.Tooltip == $"Core build {monitor}\nMonitor build {monitor}");
+      raid.SourceRevision = otherRevision;
+      Require(new BuildStatus(raid).Mismatch);
+    });
+  }
+
   internal static void CacheAndRecovery()
   {
     WithDirectory((root, directory) =>
