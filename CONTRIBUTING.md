@@ -21,7 +21,6 @@ Furthermore we always try to not over-engineer things. If you think that the fea
 4. Test your stuff! We are not your beta testers! What doesn't work, won't get accepted.
 5. Respected the .gitignore file at all times. Do not commit your personal settings or Profit Trailer data etc.
 6. For PTMagic 3.0 changes, update [CHANGELOG-3.0.md](CHANGELOG-3.0.md) in the same pull request when behavior, metrics, settings, compatibility, diagnostics or validation changes. Describe the resulting behavior that remains in effect, consolidate replaced entries, and omit reversed work, intermediate designs and future plans. Include the file in merges, reference its relevant sections in PR and release descriptions, and synchronize its copy in the [roadmap and handoff repository](https://github.com/HojouFotytu/PTM_2.10_Roadmaps_Handoffs) as part of the same development handoff.
-7. Complete the [worker guide handoff](AGENTS.md#feature-handoff) for settings-related changes, including direct commits and features without a request number. Verify the updated guide revision. Monitor-only changes follow the changelog rule above and do not require a worker guide edit.
 
 ## Recommended Tools
 - Visual Studio Code
