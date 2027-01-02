@@ -45,12 +45,31 @@ namespace Core.ProfitTrailer
       List<string> urlList = SystemHelper.ConvertTokenStringToList(urls, ",");
       int urlCount = urlList.Count;
 
+      // Keep the outcome of each POST, even when a later target or retry fails.
+      // The cap limits history only, never the number of targets or requests.
+      var attempts = new List<DeliveryAttempt>();
+      bool truncated = false;
+      void Record(int target, int attempt, string status, HttpStatusCode? code = null)
+      {
+        if (attempts.Count >= DeliveryTrace.MaxAttempts) { truncated = true; return; }
+        attempts.Add(new DeliveryAttempt(target, attempt, status, (int?)code, DateTimeOffset.UtcNow));
+      }
+      DeliveryTrace Trace(bool applied = false) => new DeliveryTrace(urlCount, attempts.ToArray(), truncated,
+        applied ? DateTimeOffset.UtcNow : null);
+      DeliveryTrace SkipRemaining(int first, string status)
+      {
+        for (int target = first; target <= urlCount && !truncated; target++)
+          Record(target, 0, status);
+        return Trace();
+      }
+
       log.DoLogInfo("Found " + licenseCount + " licenses and " + urlCount + " URLs");
       if (licenseCount == 0 || urlCount != licenseCount
         || licenseList.Any(String.IsNullOrWhiteSpace) || urlList.Any(String.IsNullOrWhiteSpace))
       {
         log.DoLogWarn("ERROR - urlCount must match licenseCount");
-        return ConfigurationDeliveryResult.Failed("Configuration target and license counts must match and be nonzero.");
+        return ConfigurationDeliveryResult.Failed("Configuration target and license counts must match and be nonzero.",
+          SkipRemaining(1, "InvalidTargets"));
       }
       for (int i = 0; i < licenseCount; i++)
       {
@@ -65,9 +84,11 @@ namespace Core.ProfitTrailer
           if (canSend != null && !canSend())
           {
             log.DoLogWarn("Configuration delivery stopped because the analysis is no longer fresh; a fresh raid will retry.");
-            return ConfigurationDeliveryResult.Failed("Analysis expired during configuration delivery.");
+            return ConfigurationDeliveryResult.Failed("Analysis expired during configuration delivery.",
+              SkipRemaining(i + 1, "Expired"));
           }
           TimeSpan? serverRetryAfter = null;
+          int attempt = 0;
           try
           {
             using (HttpClientHandler handler = new HttpClientHandler())
@@ -94,20 +115,23 @@ namespace Core.ProfitTrailer
 
                   log.DoLogDebug("Built POST request for Properties");
                   int adjustedCount = i + 1;
-                  log.DoLogInfo("Sending Properties to license " + adjustedCount + " at " + urlList[i]);
+                  log.DoLogInfo("Sending Properties to PT target " + adjustedCount + "/" + licenseCount);
 
                   string endpoint = urlList[i].TrimEnd('/') + "/settingsapi/settings/saveAll";
+                  attempt = retryCount + 1;
                   using (HttpResponseMessage response = httpClient.PostAsync(endpoint, content).GetAwaiter().GetResult())
                   {
                     if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
                       serverRetryAfter = RetryAfterDelay(response);
                     if (response.StatusCode == HttpStatusCode.NotModified)
                     {
+                      Record(i + 1, attempt, "NotModified", response.StatusCode);
                       log.DoLogInfo("Properties already up to date in ProfitTrailer.");
                     }
                     else
                     {
                       response.EnsureSuccessStatusCode();
+                      Record(i + 1, attempt, "Acknowledged", response.StatusCode);
                       log.DoLogInfo("Properties sent!");
                     }
                     log.DoLogDebug("Properties response object closed.");
@@ -120,6 +144,7 @@ namespace Core.ProfitTrailer
           }
           catch (HttpRequestException ex)
           {
+            Record(i + 1, attempt, ex.StatusCode.HasValue ? "HttpError" : "TransportError", ex.StatusCode);
             // Manual error handling as PT doesn't seem to provide a proper error response...
             if (ex.StatusCode == HttpStatusCode.Unauthorized || ex.Message.IndexOf("401") > -1)
             {
@@ -171,6 +196,7 @@ namespace Core.ProfitTrailer
           }
           catch (TaskCanceledException ex)
           {
+            Record(i + 1, attempt, "Timeout");
             retryCount++;
             if (retryCount <= maxRetries)
             {
@@ -184,6 +210,7 @@ namespace Core.ProfitTrailer
           }
           catch (TimeoutException ex)
           {
+            Record(i + 1, attempt, "Timeout");
             retryCount++;
             if (retryCount <= maxRetries)
             {
@@ -197,14 +224,15 @@ namespace Core.ProfitTrailer
           }
           catch (Exception ex)
           {
+            Record(i + 1, attempt, attempt == 0 ? "SetupError" : "TransportError");
             log.DoLogCritical("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': " + ex.Message, ex);
             transferCanceled = true;
           }
         }
         allTransfersCompleted &= transferCompleted;
       }
-      return allTransfersCompleted ? ConfigurationDeliveryResult.Applied()
-        : ConfigurationDeliveryResult.Failed("One or more ProfitTrailer targets did not acknowledge the complete configuration.");
+      return allTransfersCompleted ? ConfigurationDeliveryResult.Applied(Trace(applied: true))
+        : ConfigurationDeliveryResult.Failed("One or more ProfitTrailer targets did not acknowledge the complete configuration.", Trace());
     }
 
     private static TimeSpan? RetryAfterDelay(HttpResponseMessage response)

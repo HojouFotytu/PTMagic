@@ -10,8 +10,11 @@ using Core.MarketAnalyzer.MarketData;
 
 namespace Core.ProfitTrailer
 {
+  internal readonly record struct PairsResolution(string Text, string Status, double? Value,
+    string Reason, int? Lookback, long? ReferenceMinutes);
+
   // Only Analyzer property values opt in. Never interpret text from a preset or a PT expression.
-  internal sealed record PairsMetricFormula(MetricReadingRequest Reading, bool Availability)
+  internal sealed record PairsMetricFormula(MetricReadingRequest Reading, bool Availability, string ReferenceText)
   {
     private static readonly Regex Reference = new(
       @"\A\{(?<trend>[^{}\r\n]+?)\.(?<metric>[A-Za-z][A-Za-z0-9]*)" +
@@ -48,7 +51,7 @@ namespace Core.ProfitTrailer
       }
       return new PairsMetricFormula(new MetricReadingRequest(match.Groups["trend"].Value,
         MarketTrendMetrics.Normalize(match.Groups["metric"].Value), relation, lookback, reference, longer),
-        match.Groups["flag"].Success);
+        match.Groups["flag"].Success, ((string)value).Trim());
     }
 
     internal static void Validate(string context, bool global, Dictionary<string, object> pairs,
@@ -83,17 +86,27 @@ namespace Core.ProfitTrailer
       Check(indicators, "IndicatorsProperties");
     }
 
-    internal string Resolve(PTMagicConfiguration configuration, string symbol = null)
+    internal PairsResolution Resolve(PTMagicConfiguration configuration, string symbol = null, bool fresh = true)
     {
       MarketTrend trend = configuration.AnalyzerSettings.MarketAnalyzer.MarketTrends.Find(
         item => String.Equals(item.Name, Reading.Trend, StringComparison.OrdinalIgnoreCase));
+      int? minutes = MarketTrendDeltaSelection.IsDeltaRelation(Reading.Relation)
+        ? Reading.Lookback ?? trend?.TrendMinutes : null;
+      long? reference = MarketTrendDeltaSelection.IsScaled(Reading.Relation)
+        ? Reading.Reference ?? 24L * minutes : null;
+      if (!fresh)
+        return new("0", "ForcedStale", null, "Analysis stale before Global rendering.", minutes, reference);
       bool valid = MarketTrendMetricTriggerResolver.TryResolveReading(configuration, trend, Reading.Metric, symbol,
-        Reading.Relation, Reading.Lookback, Reading.Reference, Reading.LongLookback, out double value, out _);
+        Reading.Relation, Reading.Lookback, Reading.Reference, Reading.LongLookback, out double value, out string reason);
       // A direct ATR reference must be positive. A fall or a real zero is a valid change.
-      if (!valid || !Double.IsFinite(value) || (Reading.Metric == MarketTrendMetrics.MedianATRP
-        && Reading.Relation == Constants.MarketTrendRelationAbsolute && value <= 0)) return "0";
-      if (Availability) return "1";
-      return value == 0 ? "0" : Number(value);
+      if (valid && !Double.IsFinite(value)) reason = "Nonfinite metric.";
+      else if (valid && Reading.Metric == MarketTrendMetrics.MedianATRP
+        && Reading.Relation == Constants.MarketTrendRelationAbsolute && value <= 0)
+        reason = "MedianATRP must be positive.";
+      else if (valid)
+        return new(Availability ? "1" : value == 0 ? "0" : Number(value), "Valid", value, null, minutes, reference);
+      return new("0", "Unavailable", null, String.IsNullOrWhiteSpace(reason)
+        ? "Reading unavailable." : reason, minutes, reference);
     }
 
     // Keep the shortest round-trip digits, even for small funding rates. PT receives a plain decimal.
@@ -111,17 +124,18 @@ namespace Core.ProfitTrailer
     }
 
     // Preserve the input until every target is checked. SMS reads this copy for its offset bases.
-    internal static List<string> RenderGlobal(PTMagic bot, List<string> lines, bool fresh = true)
+    internal static List<string> RenderGlobal(PTMagic bot, List<string> lines, bool fresh = true,
+      PairsMetricRecorder recorder = null)
     {
       var properties = bot.ActiveSetting?.PairsProperties;
       if (properties == null) return lines;
-      Dictionary<string, PairsMetricFormula> targets = null;
+      Dictionary<string, (string Property, PairsMetricFormula Formula)> targets = null;
       foreach (var property in properties)
       {
         var reference = Parse(property.Value);
         if (reference == null) continue;
-        targets ??= new Dictionary<string, PairsMetricFormula>(StringComparer.OrdinalIgnoreCase);
-        targets.Add(property.Key.Trim(), reference);
+        targets ??= new(StringComparer.OrdinalIgnoreCase);
+        targets.Add(property.Key.Trim(), (property.Key, reference));
       }
       if (targets == null) return lines;
 
@@ -135,7 +149,9 @@ namespace Core.ProfitTrailer
         if (key == null || !targets.TryGetValue(key, out var reference)) continue;
         if (!seen.Add(key))
           throw new InvalidOperationException($"Global '{bot.ActiveSettingName}' repeats PAIRS metric target '{key}'.");
-        result[index] = key + " = " + (fresh ? reference.Resolve(bot.PTMagicConfiguration) : "0");
+        var resultValue = reference.Formula.Resolve(bot.PTMagicConfiguration, fresh: fresh);
+        result[index] = key + " = " + resultValue.Text;
+        recorder?.Record(key, reference.Property, reference.Formula, resultValue, resultValue.Text);
       }
       if (seen.Count != targets.Count)
         throw new InvalidOperationException($"Global '{bot.ActiveSettingName}' needs an active PAIRS formula for " +

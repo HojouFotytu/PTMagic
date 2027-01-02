@@ -44,6 +44,12 @@ namespace Core.MarketAnalyzer.MarketData
 
       FeatureValueSnapshot conversion = MarketTrendAnalyticsEngine.CalculateReturn(
         conversionSeries, trendMinutes, asOfUtc);
+      return ApplyConversion(market, conversion, referenceSymbol, asOfUtc);
+    }
+
+    internal static FeatureValueSnapshot ApplyConversion(FeatureValueSnapshot market,
+      FeatureValueSnapshot conversion, string referenceSymbol, DateTimeOffset asOfUtc)
+    {
       if (conversion == null || !conversion.IsValid || conversion.IsStale || !conversion.Value.HasValue)
       {
         return Invalid(asOfUtc, "Fiat PriceTrend requires complete, aligned conversion candles for '" +

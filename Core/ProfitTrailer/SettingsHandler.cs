@@ -527,7 +527,7 @@ namespace Core.ProfitTrailer
             smsApplied.Add(new KeyValuePair<string, string>(marketPair, setting.SettingName));
           }
 
-          newPairsLines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], pairsPropertiesToApply, matchedTriggers, globalPairsProperties, newPairsLines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log, pairs: true);
+          newPairsLines = BuildMarketProperties(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], pairsPropertiesToApply, matchedTriggers, globalPairsProperties, newPairsLines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log, pairs: true, recorder: ptmagicInstance.PairsRecorder);
           newDCALines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], dcaPropertiesToApply, matchedTriggers, globalDCAProperties, newDCALines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log);
           newIndicatorsLines = SettingsHandler.BuildPropertyLinesForSingleMarketSetting(ptmagicInstance.LastRuntimeSummary.MainMarket, marketPair, ptmagicInstance.TriggeredSingleMarketSettings[marketPair], indicatorsPropertiesToApply, matchedTriggers, globalIndicatorsProperties, newIndicatorsLines, ptmagicInstance.PTMagicConfiguration, ptmagicInstance.Log);
         }
@@ -549,7 +549,15 @@ namespace Core.ProfitTrailer
       }
     }
 
-    public static List<string> BuildPropertyLinesForSingleMarketSetting(string mainMarket, string marketPair, List<SingleMarketSetting> appliedSettings, Dictionary<string, object> properties, Dictionary<string, List<string>> matchedTriggers, Dictionary<string, string> fullProperties, List<string> newPropertyLines, PTMagicConfiguration systemConfiguration, LogHelper log, bool pairs = false)
+    public static List<string> BuildPropertyLinesForSingleMarketSetting(string mainMarket, string marketPair, List<SingleMarketSetting> appliedSettings, Dictionary<string, object> properties, Dictionary<string, List<string>> matchedTriggers, Dictionary<string, string> fullProperties, List<string> newPropertyLines, PTMagicConfiguration systemConfiguration, LogHelper log, bool pairs = false) =>
+      BuildMarketProperties(mainMarket, marketPair, appliedSettings, properties, matchedTriggers, fullProperties,
+        newPropertyLines, systemConfiguration, log, pairs, null);
+
+    private static List<string> BuildMarketProperties(string mainMarket, string marketPair,
+      List<SingleMarketSetting> appliedSettings, Dictionary<string, object> properties,
+      Dictionary<string, List<string>> matchedTriggers, Dictionary<string, string> fullProperties,
+      List<string> newPropertyLines, PTMagicConfiguration systemConfiguration, LogHelper log,
+      bool pairs, PairsMetricRecorder recorder)
     {
       if (properties.Keys.Count > 0)
       {
@@ -575,7 +583,8 @@ namespace Core.ProfitTrailer
 
           // Resolve only the winning assignment, using the full exchange symbol before PT key conversion.
           var reference = pairs ? PairsMetricFormula.Parse(properties[settingProperty]) : null;
-          string newValueString = reference?.Resolve(systemConfiguration, marketPair)
+          var resolution = reference?.Resolve(systemConfiguration, marketPair);
+          string newValueString = resolution?.Text
             ?? SystemHelper.PropertyToString(properties[settingProperty]);
           string oldValueString = SettingsHandler.GetCurrentPropertyValue(fullProperties, propertyKeyName, propertyKeyName.Replace("ALL_", "DEFAULT_"));
 
@@ -606,6 +615,14 @@ namespace Core.ProfitTrailer
           }
 
           newPropertyLines.Add(propertyKeyString + " = " + newValueString);
+          if (recorder != null)
+          {
+            // Merge order above is last assignment wins. Resolve the owner only for metric keys.
+            string owner = reference == null ? null : appliedSettings.LastOrDefault(
+              sms => sms.PairsProperties.ContainsKey(settingProperty))?.SettingName;
+            recorder.Record(propertyKeyString, settingProperty, reference, resolution.GetValueOrDefault(),
+              newValueString, marketPair, owner);
+          }
         }
       }
 

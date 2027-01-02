@@ -92,6 +92,8 @@ namespace Core.Helper
     public string Exchange { get; set; }
     public string ConfigurationHash { get; set; }
     public string DesiredPayloadHash { get; set; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public Core.ProfitTrailer.PairsMetricHistory PairsMetrics { get; set; }
     public string ConfirmedPayloadHash { get; set; }
     public DateTimeOffset? AnalysisAsOfUtc { get; set; }
     public bool DecisionFresh { get; set; }
@@ -117,6 +119,7 @@ namespace Core.Helper
       var header = (DecisionHistoryRecord)MemberwiseClone();
       header.SchemaVersion = DecisionHistoryCodec.CurrentSchemaVersion;
       header.MetricInputs = null;
+      header.PairsMetrics = null;
       return header;
     }
   }

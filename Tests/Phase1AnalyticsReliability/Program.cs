@@ -8,7 +8,7 @@ using Core.Main.DataObjects.PTMagicData;
 using Core.MarketAnalyzer.MarketData;
 using Microsoft.Extensions.Logging.Abstractions;
 
-internal static class Program
+internal static partial class Program
 {
   private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
   private static readonly DateTimeOffset Boundary = new DateTimeOffset(2026, 11, 4, 0, 0, 1, TimeSpan.Zero);
@@ -36,6 +36,7 @@ internal static class Program
       TestConcentrationUsesSameWindowForRanking();
       TestConcentrationUsesAvailableTop10AtNinetyPercentCoverage();
       TestInsufficientConfigurationRemainsUnavailable();
+      TestBenchmarkReturnInputs();
       Console.WriteLine("Phase 1 analytics reliability tests passed: " + _passed + ".");
       return 0;
     }
@@ -130,7 +131,9 @@ internal static class Program
   private static void TestExpiredDecisionTimestamp()
   {
     Assert(!AnalysisDecisionFreshness.IsFresh(Boundary, Boundary.AddSeconds(300).AddMilliseconds(1), 300, out string reason)
-      && reason.Contains("Retain") && reason.Contains("startup SOM"), "Stale decisions must preserve the applied configuration/SOM.");
+      && reason.Contains("300.001 seconds old") && reason.Contains("MaxAnalysisAgeSeconds=300")
+      && reason.Contains("incomplete-data delivery policy"),
+      "Expired analysis must identify the observation age, configured limit and provisional delivery policy.");
     _passed++;
   }
 

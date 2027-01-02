@@ -21,6 +21,7 @@ internal static partial class Program
   {
     try
     {
+      CheckDeliveryTrace();
       CheckDerivedPairsFormulas();
       CheckMetricComparisons();
       Check("Candle clock aligns matching Futures schedules only", () =>
@@ -476,6 +477,7 @@ internal static partial class Program
       });
       CheckTemplates();
       CheckMetricFormulaDelivery();
+      CheckPairsHistory();
       Check("null PAIRS DCA and INDICATORS groups inherit all default preset assignments", () =>
       {
         using var fixture = new Fixture();

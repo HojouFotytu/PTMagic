@@ -57,18 +57,29 @@ namespace Core.ProfitTrailer
       SHA256.HashData(Encoding.UTF8.GetBytes(text ?? ""))).ToLowerInvariant();
   }
 
+  // Target is the one-based position in the ordered DestinationHash group. Attempt 0
+  // denotes a skipped target or retry. Never persist a URL, license, exception or body.
+  public sealed record DeliveryAttempt(int Target, int Attempt, string Status, int? HttpStatus, DateTimeOffset AtUtc);
+
+  public sealed record DeliveryTrace(int TargetCount, DeliveryAttempt[] Attempts,
+    bool Truncated = false, DateTimeOffset? AppliedAtUtc = null)
+  {
+    public const int MaxAttempts = 128;
+  }
+
   public sealed class ConfigurationDeliveryResult
   {
     public bool Succeeded { get; init; }
     public bool Attempted { get; init; }
     public bool Simulated { get; init; }
     public string Status { get; init; } = "Deferred";
+    public DeliveryTrace Trace { get; init; }
     // Only a bounded status/category is stored. Never include credentials or an HTTP body.
     public string Error { get; init; } = "";
-    public static ConfigurationDeliveryResult Applied() => new ConfigurationDeliveryResult
-      { Succeeded = true, Attempted = true, Status = "Applied" };
-    public static ConfigurationDeliveryResult Failed(string error) => new ConfigurationDeliveryResult
-      { Succeeded = false, Attempted = true, Status = "Failed", Error = error ?? "Transfer failed." };
+    public static ConfigurationDeliveryResult Applied(DeliveryTrace trace = null) => new ConfigurationDeliveryResult
+      { Succeeded = true, Attempted = true, Status = "Applied", Trace = trace };
+    public static ConfigurationDeliveryResult Failed(string error, DeliveryTrace trace = null) => new ConfigurationDeliveryResult
+      { Succeeded = false, Attempted = true, Status = "Failed", Error = error ?? "Transfer failed.", Trace = trace };
     public static ConfigurationDeliveryResult Deferred(string reason) => new ConfigurationDeliveryResult
       { Succeeded = false, Status = "Deferred", Error = reason ?? "" };
   }
@@ -81,6 +92,7 @@ namespace Core.ProfitTrailer
     public string AppliedPayloadHash { get; set; } = "";
     public string DestinationHash { get; set; } = "";
     public DateTimeOffset? AppliedAtUtc { get; set; }
+    public int TargetCount { get; set; }
     public string HeldMarketDefenseProperty { get; set; }
     public int? HeldMarketDefenseLevel { get; set; }
     public string HeldMarketDefensePolicyHash { get; set; }
@@ -133,7 +145,11 @@ namespace Core.ProfitTrailer
         current.SmsSuppressed = payload.SmsSuppressed;
         Pending = false;
         return LastResult = new ConfigurationDeliveryResult
-          { Succeeded = true, Simulated = testMode, Status = testMode ? "TestMode unchanged" : "Unchanged" };
+          {
+            Succeeded = true, Simulated = testMode, Status = testMode ? "TestMode unchanged" : "Unchanged",
+            Trace = new DeliveryTrace(current.TargetCount, Array.Empty<DeliveryAttempt>(),
+              AppliedAtUtc: testMode ? null : current.AppliedAtUtc)
+          };
       }
 
       if (testMode)
@@ -141,7 +157,7 @@ namespace Core.ProfitTrailer
         _preview = Acknowledged(payload);
         Pending = false;
         return LastResult = new ConfigurationDeliveryResult
-          { Succeeded = true, Simulated = true, Status = "TestMode preview" };
+          { Succeeded = true, Simulated = true, Status = "TestMode preview", Trace = new DeliveryTrace(0, Array.Empty<DeliveryAttempt>()) };
       }
 
       Pending = true;
@@ -156,19 +172,20 @@ namespace Core.ProfitTrailer
       }
       if (LastResult.Succeeded && !LastResult.Simulated)
       {
-        Confirmed = Acknowledged(payload);
+        Confirmed = Acknowledged(payload, LastResult.Trace);
         Pending = false;
       }
       return LastResult;
     }
 
-    private static ConfigurationDeliveryState Acknowledged(ConfigurationPayload payload) => new ConfigurationDeliveryState
+    private static ConfigurationDeliveryState Acknowledged(ConfigurationPayload payload, DeliveryTrace trace = null) => new ConfigurationDeliveryState
     {
       AppliedSettingName = payload.SettingName, AppliedPayloadHash = payload.PayloadHash,
       DestinationHash = payload.DestinationHash, HeldMarketDefenseProperty = payload.HeldMarketDefenseProperty,
       HeldMarketDefenseLevel = payload.HeldMarketDefenseLevel, HeldMarketDefensePolicyHash = payload.HeldMarketDefensePolicyHash,
       IncompleteData = payload.IncompleteData, IncompleteDataReason = payload.IncompleteDataReason,
-      SmsSuppressed = payload.SmsSuppressed, AppliedAtUtc = DateTimeOffset.UtcNow
+      SmsSuppressed = payload.SmsSuppressed, AppliedAtUtc = trace?.AppliedAtUtc ?? DateTimeOffset.UtcNow,
+      TargetCount = trace?.TargetCount ?? 0
     };
 
     public static ConfigurationDeliveryState Load(string path)

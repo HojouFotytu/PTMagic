@@ -202,7 +202,8 @@ internal static class Program
         var compact = JObject.Parse(raw);
         Require(compact["MetricInputs"] == null && compact["Observations"]!.Count() == 729 &&
           compact["TriggerDefinitions"]!.Count() == 100 && compact["TriggerInputs"]!.Count() == 72900);
-        Require(raw.Length < JsonConvert.SerializeObject(raid).Length);
+        // Compare the full expanded record one input at a time. Avoid holding
+        // several large JSON strings alongside both 72,900-element arrays.
         var restored = Read(path).Single();
         Require(restored.RaidId == raid.RaidId && restored.MetricInputs.Length == 72900);
         Require(restored.MetricInputs.First().Market == "FIXTURE0USDT" &&
@@ -210,7 +211,14 @@ internal static class Program
           restored.MetricInputs.Last().TriggerId == "C99" &&
           restored.MetricInputs.Last().Value == 1.25 &&
           restored.MetricInputs.Last().PreviousSourceDataTimestampUtc == Now.AddHours(-72));
-        Require(JsonConvert.SerializeObject(restored.MetricInputs) == JsonConvert.SerializeObject(raid.MetricInputs));
+        long expandedLength = 2; // Brackets around the input array.
+        for (int i = 0; i < raid.MetricInputs.Length; i++)
+        {
+          string expected = JsonConvert.SerializeObject(raid.MetricInputs[i]);
+          Require(JsonConvert.SerializeObject(restored.MetricInputs[i]) == expected);
+          expandedLength += expected.Length + (i == 0 ? 0 : 1);
+        }
+        Require(raw.Length < expandedLength);
       });
       Run("different values, unavailable evidence, timestamps and coverage remain losslessly distinct", directory =>
       {

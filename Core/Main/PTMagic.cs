@@ -110,6 +110,9 @@ namespace Core.Main
     private bool _normalDecisionCommittedThisRaid;
     private bool _historyWritten;
     private DecisionHistoryWriter _decisionHistoryWriter;
+    private PairsMetricRecorder _pairsRecorder;
+    internal PairsMetricRecorder PairsRecorder => PTMagicConfiguration?.GeneralSettings?.Application?.DecisionHistoryEnabled == true
+      ? _pairsRecorder ??= new PairsMetricRecorder() : null;
     private string _deliveryDestinationHash = "";
     private bool? _deliveryTestMode;
     private string _raidId = "";
@@ -1043,6 +1046,7 @@ namespace Core.Main
             _smsUnavailableMarkets.Clear();
             _decisionFresh = false;
             _decisionInputs.Clear();
+            _pairsRecorder = null;
             _desiredPayloadHash = "";
             _desiredHeldDefense = null;
             _desiredHeldPolicyHash = null;
@@ -3165,7 +3169,8 @@ namespace Core.Main
         .SelectMany(pair => pair.Value.Select(setting => pair.Key + "/" + setting.SettingName)).ToArray();
       // A new observation can change PAIRS without a Global switch. Late FAILSAFE selection
       // and SMS suppression must be settled before resolving the selected Global.
-      this.PairsLines = PairsMetricFormula.RenderGlobal(this, this.PairsLines, _decisionFresh);
+      if (_smsSuppressed) PairsRecorder?.SuppressSms();
+      this.PairsLines = PairsMetricFormula.RenderGlobal(this, this.PairsLines, _decisionFresh, PairsRecorder);
       ConfigurationPayload desired = new ConfigurationPayload(this.ActiveSettingName, this.PairsLines,
         this.DCALines, this.IndicatorsLines, DestinationFingerprint(),
         this.PTMagicConfiguration.AnalyzerSettings.HeldMarketDefenseProperty, _desiredHeldDefense, _desiredHeldPolicyHash,
@@ -3363,6 +3368,9 @@ namespace Core.Main
             app.Exchange, app.MaxAnalysisAgeSeconds, app.StartupSellOnlyMode
           })),
           DesiredPayloadHash = _desiredPayloadHash, ConfirmedPayloadHash = _configurationDelivery.Confirmed.AppliedPayloadHash,
+          PairsMetrics = String.IsNullOrEmpty(_desiredPayloadHash) ? null :
+            _pairsRecorder?.Snapshot(app, _deliveryDestinationHash, _smsSuppressed, _incompleteDataReason,
+              _configurationDelivery.Pending, _raidDelivery.Trace),
           AnalysisAsOfUtc = _raidAnalysisBuilt ? BinanceFuturesAnalyticsRuntime.CurrentRaidAsOfUtc : null,
           DecisionFresh = _decisionFresh, SelectionIndeterminate = _selectionIndeterminate,
           ProvisionalDecision = _provisionalDecision,

@@ -92,9 +92,33 @@ namespace Core.MarketAnalyzer.MarketData
       MarketDataSeriesSnapshot fiatConversion = fiatConversionSymbol == null
         ? null : store.GetSnapshot(fiatConversionSymbol, interval, calculatedAtUtc);
 
+      var inputs = needsRelativeStrengthBTC ? new Dictionary<string, ReturnInputs>(StringComparer.OrdinalIgnoreCase) : null;
+      ReturnInputs conversionInputs = null;
+      FeatureValueSnapshot conversionReturn = null;
+      FeatureValueSnapshot RawReturn(MarketDataSeriesSnapshot series, out ReturnInputs evidence)
+      {
+        var value = CalculateReturn(series, marketTrend.TrendMinutes, calculatedAtUtc, out var end, out var start);
+        bool usable = IsUsable(value);
+        evidence = new ReturnInputs(series.Symbol, end?.CloseTimeUtc, end?.Close, start?.CloseTimeUtc, start?.Close,
+          usable ? value.Value : null, value.IsStale, usable ? null : value.InvalidReason,
+          end == null ? series.LatestClosedCloseTimeUtc : null);
+        return value;
+      }
+
       FeatureValueSnapshot GetReturn(string symbol)
       {
         MarketDataSeriesSnapshot series = store.GetSnapshot(symbol, interval, calculatedAtUtc);
+        if (inputs != null)
+        {
+          var raw = RawReturn(series, out var evidence);
+          inputs[symbol] = evidence;
+          if (fiatConversionSymbol == null || !raw.IsValid || raw.IsStale || !raw.Value.HasValue) return raw;
+          if (fiatConversionSymbol.Length == 0 || fiatConversion == null)
+            return MarketTrendFiatConversion.CalculateReturn(series, fiatConversion, quote,
+              marketTrend.TrendMinutes, calculatedAtUtc);
+          conversionReturn ??= RawReturn(fiatConversion, out conversionInputs);
+          return MarketTrendFiatConversion.ApplyConversion(raw, conversionReturn, fiatConversionSymbol, calculatedAtUtc);
+        }
         return fiat
           ? MarketTrendFiatConversion.CalculateReturn(series, fiatConversion, quote, marketTrend.TrendMinutes, calculatedAtUtc)
           : CalculateReturn(series, marketTrend.TrendMinutes, calculatedAtUtc);
@@ -255,11 +279,13 @@ namespace Core.MarketAnalyzer.MarketData
 
           if (needsRelativeStrengthBTC)
           {
-            metrics[MarketTrendMetrics.RelativeStrengthBTC] = CalculateDifference(
+            var relative = CalculateDifference(
               assetReturn,
               btcReturn,
               calculatedAtUtc,
               "Asset return or BTC return is unavailable for MarketTrend '" + marketTrend.Name + "'.");
+            relative.AttachInputs(new BenchmarkReturnInputs(inputs[symbol], inputs[benchmarkSymbol], conversionInputs));
+            metrics[MarketTrendMetrics.RelativeStrengthBTC] = relative;
           }
 
           if (metrics.Count > 0)
@@ -557,8 +583,14 @@ namespace Core.MarketAnalyzer.MarketData
     public static FeatureValueSnapshot CalculateReturn(
       MarketDataSeriesSnapshot series,
       int trendMinutes,
-      DateTimeOffset calculatedAtUtc)
+      DateTimeOffset calculatedAtUtc) =>
+      CalculateReturn(series, trendMinutes, calculatedAtUtc, out _, out _);
+
+    private static FeatureValueSnapshot CalculateReturn(
+      MarketDataSeriesSnapshot series, int trendMinutes, DateTimeOffset calculatedAtUtc,
+      out MarketCandle latest, out MarketCandle reference)
     {
+      latest = reference = null;
       if (trendMinutes <= 0)
       {
         return InvalidFeature(calculatedAtUtc, 0, "TrendMinutes must be greater than zero.");
@@ -573,7 +605,7 @@ namespace Core.MarketAnalyzer.MarketData
       }
 
       DateTimeOffset expectedCloseTimeUtc = GetExpectedClosedCandleCloseTime(calculatedAtUtc, series.Interval);
-      MarketCandle latest = FindByCloseTime(series.ClosedCandles, expectedCloseTimeUtc);
+      latest = FindByCloseTime(series.ClosedCandles, expectedCloseTimeUtc);
       if (latest == null)
       {
         return InvalidFeature(
@@ -585,7 +617,7 @@ namespace Core.MarketAnalyzer.MarketData
       }
 
       DateTimeOffset targetCloseTimeUtc = expectedCloseTimeUtc - TimeSpan.FromMinutes(trendMinutes);
-      MarketCandle reference = FindByCloseTime(series.ClosedCandles, targetCloseTimeUtc);
+      reference = FindByCloseTime(series.ClosedCandles, targetCloseTimeUtc);
       if (reference == null)
       {
         return InvalidFeature(

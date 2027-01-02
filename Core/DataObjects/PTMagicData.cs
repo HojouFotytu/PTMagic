@@ -39,6 +39,8 @@ namespace Core.Main.DataObjects.PTMagicData
     // This does not limit the age of a complete higher-timeframe source bar.
     public int MaxAnalysisAgeSeconds { get; set; } = 300;
     public bool DecisionHistoryEnabled { get; set; } = true;
+    // Optional LONG or SHORT label for diagnostics only. Does not select PT's trading mode.
+    public string DecisionHistorySide { get; set; }
     // Applies only to archived MarketData snapshots and DecisionHistory JSONL.
     // StoreDataMaxHours continues to define live Analyzer candle capacity.
     public int HistoryRetentionDays { get; set; } = 30;

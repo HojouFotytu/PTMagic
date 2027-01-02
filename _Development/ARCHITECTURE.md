@@ -185,6 +185,42 @@ Append `.Available` inside the braces for any of these forms. Use separate formu
 
 Upgrade Core and Monitor before adding references. Older builds cannot substitute these values.
 
+## PAIRS delivery history
+
+When `Application.DecisionHistoryEnabled` is on, Core saves the final Global and SMS metric assignments for every prepared configuration, including PAIRS-only readings and unchanged configurations. No extra formulas or triggers are required. An optional `Application.DecisionHistorySide` of `LONG` or `SHORT` labels this history. Otherwise a final Long or Short label in the instance name supplies a hint, or Core reports `Unknown`. Check `SideSource` before using this label. It cannot set or verify PT's trading mode.
+
+### Reading the record
+
+Preserve the entire optional `PairsMetrics` object (version 1) inside the existing schema 2 DecisionHistory record. A missing object means this record has no PAIRS evidence. A present object with empty bindings means no qualifying metric assignment survived for that payload, subject to the truncation flags. Read the enclosing `RaidId`, `AnalysisAsOfUtc`, `SourceRevision`, `ConfigurationHash`, `DesiredGlobalSetting`, `DesiredPayloadHash`, `ConfirmedPayloadHash`, `DeliveryStatus` and `TestMode` alongside it. Indexes start at zero and belong to one raid.
+
+| Field | Interpretation |
+|---|---|
+| `Bindings` | Final property assignments. Follow `Observation` into `Observations`. `Property` is the Analyzer key. `Key` is the emitted PT key. `Symbol` and `Sms` identify the winning SMS. `Reference` keeps the requested formula and `Emitted` keeps its numeric string. A subsequent literal override removes the metric binding. |
+| `Observations` | Metric, scope symbol, relation, effective intervals, raw `Value`, `Available`, `Status` and failure `Reason`. Number and availability bindings can share one observation. `Current`, `Previous` and `LongPrevious` point into `Samples` when available. |
+| `Samples` | The underlying level, analysis cutoff and actual source timestamp. For BTC-relative strength, follow `Asset`, `Benchmark` and any `Conversion` into `Returns`. |
+| `Returns` | Instrument, current and reference close prices and times, percentage return, stale flag and missing-data reason. `LastSeenUtc` cannot substitute for a missing close. Each shared BTC or conversion return is stored once. |
+| `Delivery` | `TargetCount`, bounded `Attempts` and the all-target confirmation time `AppliedAtUtc`. Match by raid, desired payload hash, `DestinationHash` and one-based target slot in configured order. Attempt zero means skipped. An HTTP 304 is `NotModified`. A local `Unchanged` decision makes no request and retains the prior confirmation time. |
+| `Pending` | A transfer remains unconfirmed. Consult each attempt's status, HTTP code and UTC time for partial success and retries. A timeout leaves receipt uncertain. A preview sends nothing. |
+
+For example, these two rows from the binding and observation tables show a valid zero for an asset. The sample table is omitted here.
+
+```json
+{
+  "Bindings": [
+    { "Symbol": "ETHUSDT", "Sms": "Example", "Property": "DEFAULT_AA_FORMULA", "Key": "ETH_AA_FORMULA", "Reference": "{M5.RelativeStrengthBTC}", "Emitted": "0", "Observation": 0 }
+  ],
+  "Observations": [
+    { "Trend": "M5", "Metric": "RelativeStrengthBTC", "Relation": "Absolute", "Symbol": "ETHUSDT", "Status": "Valid", "Available": true, "Value": 0, "Current": 0 }
+  ]
+}
+```
+
+An unavailable reading gives `Unavailable` with a reason and no raw value. A stale Global can produce `ForcedStale` without resolving a reading. Both emit `"0"`. A suppressed SMS has no outgoing assignment. Check `SmsSuppressed` and `SuppressionReason`. Identical payload hashes can span different validity states, so retain each raid separately.
+
+For a five-minute BTC-relative reading, subtract the BTC return from the asset return on aligned completed closes. Its `Delta.5` subtracts the level at the analysis cutoff five minutes earlier. Repeated raids can share the same most recent close. A single change needs two distinct source observations.
+
+Core retains up to 8,192 final bindings and 128 target attempts per raid. Oversized identifiers are omitted and reasons are limited to 512 characters. Check `PairsMetrics.Truncated` and `Delivery.Truncated` independently. These limits only affect history. No full property files or connection credentials are included. Acknowledgement confirms configuration delivery. Verifying an individual formula evaluation requires PT-side evidence for the same symbol, key and configuration generation.
+
 ## Trigger voting
 
 Globals and SMS use `TriggerConnection`. Persistent SMS use `OffTriggerConnection` with their own time, volume and metric tags. Keep `AND` or `OR` for untagged lists. For expressions, give every input a unique tag within its list. For example, `AtLeast(2, A, B, AtMost(1, C, D, E)) && !F` counts the nested vote as one input.

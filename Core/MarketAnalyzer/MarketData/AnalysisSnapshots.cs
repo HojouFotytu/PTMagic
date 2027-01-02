@@ -1,8 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Core.MarketAnalyzer.MarketData
 {
+  // One raw, unconverted return. Never substitute a last-seen price for a missing endpoint.
+  public sealed record ReturnInputs(string Symbol, DateTimeOffset? CloseUtc, double? Close,
+    DateTimeOffset? ReferenceUtc, double? ReferenceClose, double? ReturnPercent,
+    bool IsStale, string Reason, DateTimeOffset? LastSeenUtc);
+
+  public sealed record BenchmarkReturnInputs(ReturnInputs Asset, ReturnInputs Benchmark, ReturnInputs Conversion);
+
   /// <summary>
   /// Immutable value and validity metadata for one derived analytics feature.
   /// A zero value is distinct from missing or invalid data.
@@ -26,6 +34,13 @@ namespace Core.MarketAnalyzer.MarketData
     // A complete, source-verified no-trade interval; no ratio value exists.
     public bool IsNoTrades { get; init; }
     public string InvalidReason { get; init; } = "";
+
+    // Only RelativeStrengthBTC carries these inputs. Preserve the size of every
+    // other feature and let each association expire with its pinned snapshot.
+    private static readonly ConditionalWeakTable<FeatureValueSnapshot, BenchmarkReturnInputs> Inputs = new();
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+    public BenchmarkReturnInputs BenchmarkInputs => Inputs.TryGetValue(this, out var value) ? value : null;
+    internal void AttachInputs(BenchmarkReturnInputs inputs) => Inputs.Add(this, inputs);
   }
 
   /// <summary>

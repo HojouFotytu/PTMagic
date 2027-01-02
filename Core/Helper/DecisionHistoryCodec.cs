@@ -106,6 +106,11 @@ namespace Core.Helper
       {
         writer.WriteStartObject();
         foreach (var property in header.Properties()) property.WriteTo(writer);
+        if (record.PairsMetrics != null)
+        {
+          writer.WritePropertyName("PairsMetrics");
+          serializer.Serialize(writer, record.PairsMetrics);
+        }
         writer.WritePropertyName("CoverageDiagnostics");
         serializer.Serialize(writer, coverage);
         writer.WritePropertyName("Observations");
@@ -136,6 +141,7 @@ namespace Core.Helper
       var root = JObject.Load(reader);
       int version = root.Value<int?>("SchemaVersion") ?? 1;
       var record = root.ToObject<DecisionHistoryRecord>(serializer);
+      record.PairsMetrics?.Validate();
       if (version == 1) return record;
       if (version != CurrentSchemaVersion)
         throw new InvalidDataException("Unsupported DecisionHistory schema " + version);
