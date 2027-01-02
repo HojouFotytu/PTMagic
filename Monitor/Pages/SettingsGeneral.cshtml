@@ -2,6 +2,9 @@
 @model SettingsGeneralModel
 @{
   ViewData["Title"] = "";
+  var application = Model.PTMagicConfiguration.GeneralSettings.Application;
+  bool hasKey = !String.IsNullOrWhiteSpace(application.ProfitTrailerAPIKey);
+  bool hasLicense = !String.IsNullOrWhiteSpace(application.ProfitTrailerLicense);
 }
 
 @section Styles {
@@ -76,9 +79,23 @@
 
 
               <div class="form-group row">
-                <label class="col-md-4 col-form-label">Profit Trailer License <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="Your Profit Trailer license key (needed to change your settings for PT 2.0 and above)"></i></label>
+                <label class="col-md-4 col-form-label" for="ptConfigurationKey">ProfitTrailer Configuration API key</label>
                 <div class="col-md-8">
-                  @Model.PTMagicConfiguration.GetProfitTrailerLicenseKeyMasked()
+                  <input type="password" class="form-control" id="ptConfigurationKey" name="Application_ProfitTrailerAPIKey" autocomplete="new-password"
+                         placeholder="@(hasKey ? "Key saved. Leave blank to keep it." : "Optional for legacy installations")">
+                  <small class="form-text text-muted">In ProfitTrailer 2.6.4, open Settings → Security → API Keys and grant Configuration only. Paste the key without the Bearer prefix.</small>
+                  @if (hasKey)
+                  {
+                    <small class="form-text text-muted">Settings use the API key. A rejected key will never trigger a license retry.</small>
+                    @if (hasLicense)
+                    {
+                      <label class="mt-2"><input type="checkbox" name="Application_RemoveProfitTrailerAPIKey"> Remove this key and use the saved legacy license</label>
+                    }
+                  }
+                  else
+                  {
+                    <small class="form-text text-muted">@(hasLicense ? "Using the legacy license. Upgrade within 30 days of first starting ProfitTrailer 2.6.4." : "No settings credential configured.")</small>
+                  }
                 </div>
               </div>
 
@@ -90,9 +107,11 @@
               </div>
 
               <div class="form-group row">
-                <label class="col-md-4 col-form-label">Profit Trailer Server API Token <i class="fa fa-info-circle text-muted" data-toggle="tooltip" data-placement="top" title="The API token needed to communicate with Profit Trailer - set in Profit Trailer Server Settings"></i></label>
+                <label class="col-md-4 col-form-label" for="ptDataToken">ProfitTrailer Server API Token</label>
                 <div class="col-md-8">
-                  <input type="text" class="form-control" name="Application_ProfitTrailerServerAPIToken" value="@Model.PTMagicConfiguration.GeneralSettings.Application.ProfitTrailerServerAPIToken">
+                  <input type="password" class="form-control" id="ptDataToken" name="Application_ProfitTrailerServerAPIToken" autocomplete="new-password"
+                         placeholder="@(String.IsNullOrWhiteSpace(application.ProfitTrailerServerAPIToken) ? "Monitor data token" : "Token saved. Leave blank to keep it.")">
+                  <small class="form-text text-muted">Used separately for Monitor data. The Configuration key cannot replace this token.</small>
                 </div>
               </div>
 

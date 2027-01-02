@@ -1,6 +1,6 @@
-// PTMagic example general settings | Updated: 2026-11-14
+// PTMagic example general settings | Updated: 2027-01-02
 // Configure your ProfitTrailer connection, Monitor, backups, and optional notifications here.
-// Replace placeholder values with your own settings; do not publish API tokens or licenses.
+// Keep this file and its backups private. They can contain API keys, tokens and licenses.
 // Keep TestMode enabled until you have confirmed your configuration behaves as intended.
 {
   "GeneralSettings": {
@@ -8,9 +8,11 @@
       "IsEnabled": true, // Enable the PTMagic analyzer (restart required after changing this)
       "TestMode": true, // Evaluate settings without writing changes to ProfitTrailer
       "EnableBetaFeatures": false, // Allow optional beta features when available; keep false for normal operation
-      "ProfitTrailerLicense": "", // ProfitTrailer license used for settings integration
-      "ProfitTrailerLicenseXtra": "", // Optional comma-separated licenses for additional ProfitTrailer instances
-      "ProfitTrailerServerAPIToken": "", // API token for the PT instance; do not commit real credentials
+      "ProfitTrailerAPIKey": "", // PT 2.6.4 Configuration key. Takes precedence over the license, with no fallback.
+      "ProfitTrailerAPIKeyXtra": "", // Optional keys in extra URL order. Keep empty positions for license-only bots.
+      "ProfitTrailerLicense": "", // Legacy settings API only. PT 2.6.4 ends license access 30 days after first startup.
+      "ProfitTrailerLicenseXtra": "", // Optional licenses in extra URL order. Keep empty positions for key-only bots.
+      "ProfitTrailerServerAPIToken": "", // Separate credential for Monitor data
       "ProfitTrailerMonitorURL": "http://localhost:8081/", // ProfitTrailer web/API URL; adjust host and port as needed
       "ProfitTrailerMonitorURLXtra": "", // Optional comma-separated URLs for additional ProfitTrailer instances
       "ProfitTrailerDefaultSettingName": "default", // Name of the default preset in ProfitTrailer

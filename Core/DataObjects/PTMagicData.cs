@@ -33,6 +33,8 @@ namespace Core.Main.DataObjects.PTMagicData
     public bool IsEnabled { get; set; } = true;
     public bool TestMode { get; set; } = true;
     public bool EnableBetaFeatures { get; set; } = false;
+    public string ProfitTrailerAPIKey { get; set; } = "";
+    public string ProfitTrailerAPIKeyXtra { get; set; } = "";
     public string ProfitTrailerLicense { get; set; } = "";
     public string ProfitTrailerLicenseXtra { get; set; } = "";
     public string ProfitTrailerServerAPIToken { get; set; }

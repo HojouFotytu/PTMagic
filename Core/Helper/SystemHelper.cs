@@ -509,8 +509,6 @@ namespace Core.Helper
       {
         using (HttpClientHandler handler = new HttpClientHandler())
         {
-          handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-
           using (HttpClient client = new HttpClient(handler))
           {
             client.Timeout = TimeSpan.FromSeconds(10);
