@@ -726,7 +726,7 @@ namespace Core.Main
       // Check if the program is enabled
       if (this.PTMagicConfiguration.GeneralSettings.Application.IsEnabled)
       {
-        result = RunProfitTrailerSettingsAPIChecks();
+        result = RunProfitTrailerSettingsAPIChecks() && result;
         try
         {
           if (this.PTMagicConfiguration.GeneralSettings.Application.TestMode) 
@@ -768,26 +768,12 @@ namespace Core.Main
 
       this.Log.DoLogInfo("========== STARTING CHECKS FOR Profit Trailer ==========");
 
-      // Check for PT license key
-      if (!String.IsNullOrEmpty(this.PTMagicConfiguration.GeneralSettings.Application.ProfitTrailerLicense))
-      {
-        this.Log.DoLogInfo("Profit Trailer check: Profit Trailer license found");
-      }
-      else
-      {
-        this.Log.DoLogError("Profit Trailer check: No Profit Trailer license key specified! The license key is necessary to adjust your Profit Trailer settings");
-        result = false;
-      }
+      Application application = this.PTMagicConfiguration.GeneralSettings.Application;
+      if (!SettingsAPI.ValidateSettings(application, this.Log)) return false;
 
-      //Check for ptServerAPIToken
-      if (!String.IsNullOrEmpty(this.PTMagicConfiguration.GeneralSettings.Application.ProfitTrailerServerAPIToken))
+      if (String.IsNullOrWhiteSpace(application.ProfitTrailerServerAPIToken))
       {
-        this.Log.DoLogInfo("Profit Trailer check: Profit Trailer Server API Token Specified");
-      }
-      else
-      {
-        this.Log.DoLogError("Profit Trailer check: No Server API Token specified. Please configure ProfitTrailerServerAPIToken in settings.general.json , ensuring it has to be the same Token as in the Profit Trailer Config File!");
-        result = false;
+        this.Log.DoLogWarn("ProfitTrailerServerAPIToken is missing. Monitor data will be unavailable until a separate data credential is configured.");
       }
 
       // Check for PT default setting key
@@ -798,17 +784,6 @@ namespace Core.Main
       else
       {
         this.Log.DoLogError("Profit Trailer check: No Profit Trailer default setting name specified! The default setting name is necessary to adjust your Profit Trailer settings since 2.0");
-        result = false;
-      }
-
-      // Check for PT monitor
-      if (!String.IsNullOrEmpty(this.PTMagicConfiguration.GeneralSettings.Application.ProfitTrailerMonitorURL))
-      {
-        this.Log.DoLogInfo("Profit Trailer check: Profit Trailer monitor URL found");
-      }
-      else
-      {
-        this.Log.DoLogError("Profit Trailer check: No Profit Trailer monitor URL specified! The monitor URL is necessary to adjust your Profit Trailer settings since 2.0");
         result = false;
       }
 
@@ -946,7 +921,7 @@ namespace Core.Main
               }
 
               // Save new properties to Profit Trailer
-              this.SaveProfitTrailerProperties();
+              bool settingsSent = this.SaveProfitTrailerProperties();
 
               // Save Single Market Settings Summary
               this.SaveSingleMarketSettingsSummary();
@@ -972,7 +947,7 @@ namespace Core.Main
               this.Log.DoLogInfo("+ Active setting: " + this.LastRuntimeSummary.CurrentGlobalSetting.SettingName);
               this.Log.DoLogInfo("+ Global setting changed: " + ((this.LastRuntimeSummary.LastGlobalSettingSwitch == this.LastRuntimeSummary.LastRuntime) ? "Yes" : "No") + " " + ((this.LastRuntimeSummary.FloodProtectedSetting != null) ? "(Flood protection!)" : ""));
               this.Log.DoLogInfo("+ Single Market Settings changed: " + (this.SingleMarketSettingChanged ? "Yes" : "No"));
-              this.Log.DoLogInfo("+ PT Config updated: " + (((this.GlobalSettingWritten || this.SingleMarketSettingChanged) && !this.PTMagicConfiguration.GeneralSettings.Application.TestMode) ? "Yes" : "No") + ((this.PTMagicConfiguration.GeneralSettings.Application.TestMode) ? " - TESTMODE active" : ""));
+              this.Log.DoLogInfo("+ PT Config updated: " + (settingsSent ? "Yes" : "No") + ((this.PTMagicConfiguration.GeneralSettings.Application.TestMode) ? " - TESTMODE active" : ""));
               this.Log.DoLogInfo("+ Markets with active single market settings: " + this.TriggeredSingleMarketSettings.Count.ToString());
               foreach (string activeSMS in this.SingleMarketSettingsCount.Keys)
               {
@@ -2271,29 +2246,24 @@ namespace Core.Main
       return !string.Equals(oldSms, newSms, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void SaveProfitTrailerProperties()
+    private bool SaveProfitTrailerProperties()
     {
-      // Get current PT properties
-      if (this.GlobalSettingWritten || this.SingleMarketSettingChanged)
-      {
-        // Save current PT properties to API (Valid for PT 2.x and above)
-        this.Log.DoLogInfo("Saving properties using API...");
-
-        // Send all Properties
-        if (!this.PTMagicConfiguration.GeneralSettings.Application.TestMode)
-        {
-          SettingsAPI.SendPropertyLinesToAPI(this.PairsLines, this.DCALines, this.IndicatorsLines, this.PTMagicConfiguration, this.Log);
-          this.Log.DoLogInfo("Settings updates sent to PT!");
-        }
-        else
-        {
-          this.Log.DoLogWarn("TESTMODE enabled -- no updates sent to PT!");
-        }
-      }
-      else
+      if (!this.GlobalSettingWritten && !this.SingleMarketSettingChanged)
       {
         this.Log.DoLogInfo("Nothing changed, no config written!");
+        return false;
       }
+      if (this.PTMagicConfiguration.GeneralSettings.Application.TestMode)
+      {
+        this.Log.DoLogWarn("TESTMODE enabled -- no updates sent to PT!");
+        return false;
+      }
+
+      this.Log.DoLogInfo("Saving properties using API...");
+      bool sent = SettingsAPI.SendPropertyLinesToAPI(this.PairsLines, this.DCALines, this.IndicatorsLines, this.PTMagicConfiguration, this.Log);
+      if (sent) this.Log.DoLogInfo("Settings updates sent to PT!");
+      else this.Log.DoLogError("ProfitTrailer settings delivery failed for one or more targets. Check the active settings in PT.");
+      return sent;
     }
 
     private void SaveSingleMarketSettingsSummary()

@@ -1,145 +1,190 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Text;
-using System.Threading.Tasks;
-using Core.Main;
 using Core.Helper;
+using Core.Main;
+using Core.Main.DataObjects.PTMagicData;
 
 namespace Core.ProfitTrailer
 {
   public static class SettingsAPI
   {
-    // Save config back to Profit Trailer
-    public static void SendPropertyLinesToAPI(List<string> pairsLines, List<string> dcaLines, List<string> indicatorsLines, PTMagicConfiguration systemConfiguration, LogHelper log)
+    private static readonly HttpClient Client = new HttpClient(new SocketsHttpHandler
     {
-      int retryCount = 0;
-      int maxRetries = 3;
-      bool transferCompleted = false;
-      bool transferCanceled = false;
+      AllowAutoRedirect = false,
+      UseCookies = false,
+      UseProxy = false,
+      PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    }) { Timeout = TimeSpan.FromSeconds(30) };
 
-      // get PT license list
-      string licenses = systemConfiguration.GeneralSettings.Application.ProfitTrailerLicense;
-      if (systemConfiguration.GeneralSettings.Application.ProfitTrailerLicenseXtra != "")
-      {
-        licenses = licenses + ", " + systemConfiguration.GeneralSettings.Application.ProfitTrailerLicenseXtra;
-      }
-      List<string> licenseList = SystemHelper.ConvertTokenStringToList(licenses, ",");
-      int licenseCount = licenseList.Count;
+    private sealed class Target
+    {
+      public Uri Endpoint { get; init; }
+      public AuthenticationHeaderValue Authorization { get; init; }
+      public string License { get; init; }
+    }
 
-      // get URL list
-      string urls = systemConfiguration.GeneralSettings.Application.ProfitTrailerMonitorURL;
-      if (systemConfiguration.GeneralSettings.Application.ProfitTrailerMonitorURLXtra != "")
-      {
-        urls = urls + ", " + systemConfiguration.GeneralSettings.Application.ProfitTrailerMonitorURLXtra;
-      }
-      List<string> urlList = SystemHelper.ConvertTokenStringToList(urls, ",");
-      int urlCount = urlList.Count;
+    private static string[] SplitExtras(string values)
+    {
+      // Empty positions keep credentials paired with their own URLs during migration.
+      return String.IsNullOrWhiteSpace(values) ? Array.Empty<string>() : values.Split(',', StringSplitOptions.TrimEntries);
+    }
 
-      log.DoLogInfo("Found " + licenseCount + " licenses and " + urlCount + " URLs");
-      if (urlCount != licenseCount)
+    public static bool IsValidAPIKey(string key)
+    {
+      return !String.IsNullOrEmpty(key) && key.All(c => c > ' ' && c < 127 && c != ',');
+    }
+
+    internal static bool ValidateSettings(Application application, LogHelper log)
+    {
+      return TryBuildTargets(application, log, out _);
+    }
+
+    private static bool TryBuildTargets(Application application, LogHelper log, out List<Target> targets)
+    {
+      targets = new List<Target>();
+      string[] urls = SplitExtras(application.ProfitTrailerMonitorURLXtra);
+      string[] keys = SplitExtras(application.ProfitTrailerAPIKeyXtra);
+      string[] licenses = SplitExtras(application.ProfitTrailerLicenseXtra);
+
+      if ((keys.Length != 0 && keys.Length != urls.Length) || (licenses.Length != 0 && licenses.Length != urls.Length))
       {
-        log.DoLogWarn("ERROR - urlCount must match licenseCount");
+        log.DoLogError("ProfitTrailerAPIKeyXtra and ProfitTrailerLicenseXtra must be blank or have one position per extra URL. Keep empty positions in mixed lists.");
+        return false;
       }
-      for (int i = 0; i < licenseCount; i++)
+
+      HashSet<Uri> destinations = new HashSet<Uri>();
+      for (int i = 0; i <= urls.Length; i++)
       {
-        transferCompleted = false;
-        while (!transferCompleted && !transferCanceled)
+        string url = i == 0 ? application.ProfitTrailerMonitorURL : urls[i - 1];
+        string key = i == 0 ? application.ProfitTrailerAPIKey?.Trim() : keys.ElementAtOrDefault(i - 1);
+        string license = i == 0 ? application.ProfitTrailerLicense?.Trim() : licenses.ElementAtOrDefault(i - 1);
+        if (!Uri.TryCreate(url?.Trim().TrimEnd('/') + "/", UriKind.Absolute, out Uri address)
+          || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps)
+          || address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0
+          || !destinations.Add(address))
         {
-          try
+          log.DoLogError($"ProfitTrailer target {i + 1} needs a distinct HTTP or HTTPS base URL without credentials, query or fragment.");
+          return false;
+        }
+
+        if (!String.IsNullOrEmpty(key))
+        {
+          if (!IsValidAPIKey(key))
           {
-            using (HttpClientHandler handler = new HttpClientHandler())
-            {
-              handler.UseProxy = false;
-              handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-
-              using (HttpClient httpClient = new HttpClient(handler))
-              {
-                httpClient.Timeout = TimeSpan.FromSeconds(30);
-
-                // PT is using ordinary POST data, not JSON
-                string query = "configName=" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName;
-                query = query + "&license=" + licenseList[i];
-                string pairsPropertiesString = SystemHelper.ConvertListToTokenString(pairsLines, Environment.NewLine, false);
-                string dcaPropertiesString = SystemHelper.ConvertListToTokenString(dcaLines, Environment.NewLine, false);
-                string indicatorsPropertiesString = SystemHelper.ConvertListToTokenString(indicatorsLines, Environment.NewLine, false);
-                query += "&pairsData=" + WebUtility.UrlEncode(pairsPropertiesString) + "&dcaData=" + WebUtility.UrlEncode(dcaPropertiesString) + "&indicatorsData=" + WebUtility.UrlEncode(indicatorsPropertiesString);
-
-                byte[] formData = Encoding.ASCII.GetBytes(query);
-                using (ByteArrayContent content = new ByteArrayContent(formData))
-                {
-                  content.Headers.ContentType = new MediaTypeHeaderValue("application/x-www-form-urlencoded");
-
-                  log.DoLogDebug("Built POST request for Properties");
-                  int adjustedCount = i + 1;
-                  log.DoLogInfo("Sending Properties to license " + adjustedCount + " at " + urlList[i]);
-
-                  using (HttpResponseMessage response = httpClient.PostAsync(urlList[i] + "settingsapi/settings/saveAll", content).GetAwaiter().GetResult())
-                  {
-                    if (response.StatusCode == HttpStatusCode.NotModified)
-                    {
-                      log.DoLogInfo("Properties already up to date in ProfitTrailer.");
-                    }
-                    else
-                    {
-                      response.EnsureSuccessStatusCode();
-                      log.DoLogInfo("Properties sent!");
-                    }
-                    log.DoLogDebug("Properties response object closed.");
-                  }
-                }
-              }
-            }
-
-            transferCompleted = true;
+            log.DoLogError($"Invalid ProfitTrailer API key format for target {i + 1}. Enter the key without the Bearer prefix.");
+            return false;
           }
-          catch (HttpRequestException ex)
+          targets.Add(new Target
           {
-            // Manual error handling as PT doesn't seem to provide a proper error response...
-            if (ex.StatusCode == HttpStatusCode.Unauthorized || ex.Message.IndexOf("401") > -1)
-            {
-              log.DoLogError("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': Unauthorized! The specified Profit Trailer license key '" + systemConfiguration.GetProfitTrailerLicenseKeyMasked() + "' is invalid!");
-              transferCanceled = true;
-            }
-            else
-            {
-              log.DoLogCritical("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': " + ex.Message, ex);
-              transferCanceled = true;
-            }
-          }
-          catch (TaskCanceledException ex)
+            Endpoint = new Uri(address, "settingsapi/v2/settings/saveAll"),
+            Authorization = new AuthenticationHeaderValue("Bearer", key)
+          });
+        }
+        else if (!String.IsNullOrEmpty(license))
+        {
+          targets.Add(new Target
           {
-            retryCount++;
-            if (retryCount <= maxRetries)
-            {
-              log.DoLogError("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': Timeout (" + ex.Message + ")! Starting retry number " + retryCount + "/" + maxRetries.ToString() + "!");
-            }
-            else
-            {
-              transferCanceled = true;
-              log.DoLogError("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': Timeout (" + ex.Message + ")! Canceling transfer after " + maxRetries.ToString() + " failed retries.");
-            }
-          }
-          catch (TimeoutException ex)
+            Endpoint = new Uri(address, "settingsapi/settings/saveAll"),
+            License = license
+          });
+        }
+        else
+        {
+          log.DoLogError($"ProfitTrailer target {i + 1} needs a Configuration API key or a legacy license.");
+          return false;
+        }
+      }
+      return true;
+    }
+
+    public static bool SendPropertyLinesToAPI(List<string> pairsLines, List<string> dcaLines, List<string> indicatorsLines, PTMagicConfiguration systemConfiguration, LogHelper log)
+    {
+      Application application = systemConfiguration.GeneralSettings.Application;
+      if (!TryBuildTargets(application, log, out List<Target> targets)) return false;
+
+      Dictionary<string, string> properties = new Dictionary<string, string>
+      {
+        { "configName", application.ProfitTrailerDefaultSettingName },
+        { "pairsData", SystemHelper.ConvertListToTokenString(pairsLines, Environment.NewLine, false) },
+        { "dcaData", SystemHelper.ConvertListToTokenString(dcaLines, Environment.NewLine, false) },
+        { "indicatorsData", SystemHelper.ConvertListToTokenString(indicatorsLines, Environment.NewLine, false) }
+      };
+
+      bool succeeded = true;
+      for (int i = 0; i < targets.Count; i++)
+      {
+        if (!SendToTarget(targets[i], i + 1, properties, log)) succeeded = false;
+      }
+      return succeeded;
+    }
+
+    private static bool SendToTarget(Target target, int number, Dictionary<string, string> properties, LogHelper log)
+    {
+      Dictionary<string, string> form = new Dictionary<string, string>(properties);
+      if (target.Authorization == null) form.Add("license", target.License);
+
+      string mode = target.Authorization == null ? "legacy license" : "Configuration API key";
+      string label = $"ProfitTrailer target {number} ({mode})";
+      const int maxRetries = 3;
+      for (int attempt = 0; ; attempt++)
+      {
+        try
+        {
+          using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, target.Endpoint);
+          request.Headers.Authorization = target.Authorization;
+          request.Content = new FormUrlEncodedContent(form);
+          using HttpResponseMessage response = Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
+
+          if (response.StatusCode == HttpStatusCode.NotModified)
           {
-            retryCount++;
-            if (retryCount <= maxRetries)
-            {
-              log.DoLogError("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': Timeout (" + ex.Message + ")! Starting retry number " + retryCount + "/" + maxRetries.ToString() + "!");
-            }
-            else
-            {
-              transferCanceled = true;
-              log.DoLogError("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': Timeout (" + ex.Message + ")! Canceling transfer after " + maxRetries.ToString() + " failed retries.");
-            }
+            log.DoLogInfo(label + ": properties already up to date.");
+            return true;
           }
-          catch (Exception ex)
+
+          if (!response.IsSuccessStatusCode)
           {
-            log.DoLogCritical("Saving Properties failed for setting '" + systemConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName + "': " + ex.Message, ex);
-            transferCanceled = true;
+            string reason = response.StatusCode switch
+            {
+              HttpStatusCode.Gone when target.Authorization == null =>
+                "The legacy settings API has expired. Create a Configuration key in ProfitTrailer under Settings > Security > API Keys and configure ProfitTrailerAPIKey or ProfitTrailerAPIKeyXtra.",
+              HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when target.Authorization != null =>
+                "Check the API key and its Configuration permission. No license was sent.",
+              HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+                "Check the legacy license or configure a Configuration API key.",
+              _ => "Settings were not acknowledged."
+            };
+            log.DoLogError($"{label}: HTTP {(int)response.StatusCode} {response.StatusCode}. {reason}");
+            return false;
           }
+
+          string mediaType = response.Content.Headers.ContentType?.MediaType;
+          if (String.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase)
+            || String.Equals(mediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+          {
+            log.DoLogError(label + ": received a web page instead of a settings acknowledgement.");
+            return false;
+          }
+          log.DoLogInfo(label + ": properties sent.");
+          return true;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException || ex is TimeoutException)
+        {
+          if (attempt >= maxRetries)
+          {
+            log.DoLogError(label + ": settings request timed out after all retries.");
+            return false;
+          }
+          log.DoLogWarn($"{label}: settings request timed out. Retrying {attempt + 1}/{maxRetries}.");
+        }
+        catch (Exception ex)
+        {
+          // Do not copy request details or server responses into logs.
+          log.DoLogError($"{label}: settings transfer failed ({ex.GetType().Name}).");
+          return false;
         }
       }
     }

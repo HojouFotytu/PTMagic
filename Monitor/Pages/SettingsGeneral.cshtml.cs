@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Microsoft.AspNetCore.Http;
 using Core.Main;
 using Core.Helper;
-using Core.Main.DataObjects;
+using Core.ProfitTrailer;
 using Core.Main.DataObjects.PTMagicData;
 
 
@@ -11,9 +11,7 @@ namespace Monitor.Pages
 {
   public class SettingsGeneralModel : _Internal.BasePageModelSecure
   {
-  public string ValidationMessage = ""; 
-  public ProfitTrailerData PTData = null;
-  public MiscData MiscData { get; set; }
+    public string ValidationMessage = "";
 
     private string GetTimezoneOffsetString(TimeZoneInfo tzi)
     {
@@ -30,8 +28,6 @@ namespace Monitor.Pages
     public void OnGet()
     {
       base.Init();
-      PTData = this.PtDataObject;
-      MiscData = this.PTData.Misc;
 
       string notification = GetStringParameter("n", "");
       if (notification.Equals("BackupRestored"))
@@ -46,11 +42,44 @@ namespace Monitor.Pages
     {
       base.Init();
 
+      if (!IsLoggedIn(HttpContext)) return;
+
+      Application application = PTMagicConfiguration.GeneralSettings.Application;
+      string key = Request.Form["Application_ProfitTrailerAPIKey"].ToString().Trim();
+      string token = Request.Form["Application_ProfitTrailerServerAPIToken"].ToString().Trim();
+      bool removeKey = Request.Form["Application_RemoveProfitTrailerAPIKey"].Equals("on");
+      string url = Request.Form["Application_ProfitTrailerMonitorURL"].ToString().Trim();
+
+      if (key.Length > 0 && !SettingsAPI.IsValidAPIKey(key))
+      {
+        ValidationMessage = "Settings unchanged. Enter the Configuration key without spaces or the Bearer prefix.";
+        return;
+      }
+      if (removeKey && (key.Length != 0 || String.IsNullOrWhiteSpace(application.ProfitTrailerLicense)))
+      {
+        ValidationMessage = "Settings unchanged. To remove the key, leave its field empty and configure a legacy license first.";
+        return;
+      }
+
+      // Do not transfer a saved credential to a different bot through a URL-only edit.
+      bool hasSettingsCredential = !String.IsNullOrWhiteSpace(application.ProfitTrailerAPIKey)
+        || !String.IsNullOrWhiteSpace(application.ProfitTrailerLicense);
+      bool keepingToken = token.Length == 0 && !String.IsNullOrWhiteSpace(application.ProfitTrailerServerAPIToken);
+      if (url.TrimEnd('/') != application.ProfitTrailerMonitorURL.TrimEnd('/')
+        && ((key.Length == 0 && hasSettingsCredential) || keepingToken))
+      {
+        ValidationMessage = "Settings unchanged. For a new bot, supply its credentials or edit the URL and credentials together in settings.general.json.";
+        return;
+      }
+      if (removeKey) application.ProfitTrailerAPIKey = "";
+      else if (key.Length != 0) application.ProfitTrailerAPIKey = key;
+      if (token.Length != 0) application.ProfitTrailerServerAPIToken = token;
+
       // Read the new settings
       PTMagicConfiguration.GeneralSettings.Application.IsEnabled = HttpContext.Request.Form["Application_IsEnabled"].Equals("on");
       PTMagicConfiguration.GeneralSettings.Application.ProfitTrailerDefaultSettingName = HttpContext.Request.Form["Application_ProfitTrailerDefaultSettingName"];
       PTMagicConfiguration.GeneralSettings.Application.Exchange = HttpContext.Request.Form["Application_Exchange"];
-      PTMagicConfiguration.GeneralSettings.Application.ProfitTrailerMonitorURL = HttpContext.Request.Form["Application_ProfitTrailerMonitorURL"];
+      application.ProfitTrailerMonitorURL = url;
       PTMagicConfiguration.GeneralSettings.Application.FloodProtectionMinutes = SystemHelper.TextToInteger(HttpContext.Request.Form["Application_FloodProtectionMinutes"], PTMagicConfiguration.GeneralSettings.Application.FloodProtectionMinutes);
       PTMagicConfiguration.GeneralSettings.Application.InstanceName = HttpContext.Request.Form["Application_InstanceName"];
       PTMagicConfiguration.GeneralSettings.Application.CoinMarketCapAPIKey = HttpContext.Request.Form["Application_CoinMarketCapAPIKey"];
